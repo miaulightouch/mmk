@@ -20,7 +20,7 @@ import {
 
 const RANK = { head: ['占比', '角色'], who: 'td div[h-5] > span' }
 
-/** Miau's rules for a table of rows (e2e/README.md): every row 25 px; number columns as wide as their widest
+/** The rules for a table of rows (e2e/README.md): every row 25 px; number columns as wide as their widest
  * text, never cut, 8 px of padding; a name on one line, cut only when its row has no room left. */
 async function checkRanking(page: import('@playwright/test').Page, what: string) {
   const m = await page.evaluate(measureRanking, RANK)

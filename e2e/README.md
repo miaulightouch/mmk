@@ -47,7 +47,7 @@ The smoke test (`@smoke`) runs on every pull request. Unit tests (`vitest`) alwa
 about a second. Rust runs on Windows when `src-tauri/` or `src/types.ts` changes. `ci-ok` is the one required
 check.
 
-## The rules (Miau's), and where they are checked
+## The layout rules, and where they are checked
 
 | Rule | Test |
 |---|---|

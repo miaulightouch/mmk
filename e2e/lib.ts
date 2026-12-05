@@ -1,5 +1,5 @@
 // What every e2e test shares: opening the UI on saved fights (src/dev/fixture.ts), getting about it, and the
-// measurements behind Miau's layout rules (the rules themselves: e2e/README.md).
+// measurements behind the layout rules (the rules themselves: e2e/README.md).
 import { readFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { test as base, expect, type Page } from '@playwright/test'

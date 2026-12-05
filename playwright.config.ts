@@ -1,5 +1,5 @@
 // The UI's end-to-end tests (e2e/): the vite dev server with saved fights the app produced (src/dev/fixture.ts), in
-// WebKit (an iPhone's engine) and Chromium (WebView2's, and Android's), at the sizes Miau uses: phones upright and
+// WebKit (an iPhone's engine) and Chromium (WebView2's, and Android's), at the sizes the app is used at: phones upright and
 // sideways, and a desktop window. `npm run e2e`; one spec or size: `npx playwright test e2e/meter.spec.ts --project=webkit-375`.
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test'
 
