@@ -8,7 +8,13 @@ const KEY = 'mmk.webKey'
 
 export function createWeb(): Backend {
   const fromUrl = new URLSearchParams(location.search).get('k')
-  if (fromUrl) localStorage.setItem(KEY, fromUrl)
+  if (fromUrl) {
+    localStorage.setItem(KEY, fromUrl)
+    // Remembered now: off the address bar (and the history, and a link copied from it).
+    const url = new URL(location.href)
+    url.searchParams.delete('k')
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  }
   const key = fromUrl || localStorage.getItem(KEY) || ''
   const k = encodeURIComponent(key)
 

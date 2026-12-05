@@ -51,7 +51,9 @@ export function keepAwake() {
     video.play().catch(() => (tapped = false))
   }
 
-  useEventListener(window, 'pointerdown', () => void on(true), { passive: true })
+  // At the end of the tap: Safari counts a touch as the user's own action (for the lock, and for playback that keeps
+  // the screen on) only from its pointerup or click, not its pointerdown.
+  useEventListener(window, 'pointerup', () => void on(true), { passive: true })
   // Locks and playback are let go when the page is hidden; start again on return, and once more on the next tap.
   useEventListener(document, 'visibilitychange', () => {
     if (document.visibilityState === 'hidden') tapped = false
