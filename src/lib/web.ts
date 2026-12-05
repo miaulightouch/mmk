@@ -8,7 +8,13 @@ const KEY = 'mmk.webKey'
 
 export function createWeb(): Backend {
   const fromUrl = new URLSearchParams(location.search).get('k')
-  if (fromUrl) localStorage.setItem(KEY, fromUrl)
+  if (fromUrl) {
+    localStorage.setItem(KEY, fromUrl)
+    // Remembered now: off the address bar (and the history, and a link copied from it).
+    const url = new URL(location.href)
+    url.searchParams.delete('k')
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  }
   const key = fromUrl || localStorage.getItem(KEY) || ''
   const k = encodeURIComponent(key)
 
@@ -97,6 +103,8 @@ export function createWeb(): Backend {
     }
   }
 
+  void upgrade(key, invoke)
+
   return {
     readOnly: true,
     invoke,
@@ -113,4 +121,20 @@ export function createWeb(): Backend {
     },
     icon: (kind, name) => `/icon/${kind}/${name}.png?k=${k}`,
   }
+}
+
+/** Over http, move to https on the tailnet when this device can reach it there: only a secure page keeps a phone's
+ * screen on. The server names the place (this PC's Tailscale name); the page checks it answers before going. */
+async function upgrade(key: string, invoke: <T>(cmd: string) => Promise<T>) {
+  if (location.protocol !== 'http:' || window.isSecureContext) return
+  const origin = await invoke<string | null>('web_https').catch(() => null)
+  if (!origin || !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:\d+$/.test(origin)) return
+  try {
+    await fetch(`${origin}/`, { mode: 'no-cors', cache: 'no-store' })
+  } catch {
+    return
+  }
+  const to = new URL(location.pathname + location.search + location.hash, origin)
+  if (key) to.searchParams.set('k', key)
+  location.replace(to.href)
 }

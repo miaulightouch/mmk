@@ -1,6 +1,7 @@
-// Keep a phone's screen on while the meter is open. The Wake Lock API needs https, which a link
-// to the PC on the home network is not, so elsewhere a tiny silent video plays in a loop instead
-// (a playing video keeps the screen on). Both need a tap first, and stop when the page is hidden.
+// Keep a phone's screen on while the meter is open. The Wake Lock API needs https (the link through
+// Tailscale), which a link to the PC on the home network is not, so elsewhere a tiny silent video plays
+// in a loop instead (a playing video keeps the screen on). Both need a tap first, and stop when the page
+// is hidden.
 //
 // A video the page started by itself (on load, after MMK reloaded it for a new version, or on coming
 // back from the background) may play without keeping the screen on: iOS lets a muted video autoplay,
@@ -21,6 +22,8 @@ export function keepAwake() {
       try {
         lock = await navigator.wakeLock.request('screen')
         if (byTap) tapped = true
+        // Safari grants the lock only from a tap: the video kept the screen on until then.
+        video?.pause()
         return
       } catch {
         // Fall through to the video.
@@ -48,7 +51,9 @@ export function keepAwake() {
     video.play().catch(() => (tapped = false))
   }
 
-  useEventListener(window, 'pointerdown', () => void on(true), { passive: true })
+  // At the end of the tap: Safari counts a touch as the user's own action (for the lock, and for playback that keeps
+  // the screen on) only from its pointerup or click, not its pointerdown.
+  useEventListener(window, 'pointerup', () => void on(true), { passive: true })
   // Locks and playback are let go when the page is hidden; start again on return, and once more on the next tap.
   useEventListener(document, 'visibilitychange', () => {
     if (document.visibilityState === 'hidden') tapped = false

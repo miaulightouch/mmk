@@ -373,6 +373,10 @@ export type Config = {
    */
   webKey: string
   /**
+   * Also serve over https on the tailnet, with Tailscale's certificate (src/tailscale.rs); off until turned on.
+   */
+  webTailscale: boolean
+  /**
    * What closing the window does.
    */
   closeAction: CloseAction
@@ -410,7 +414,15 @@ export type LimitBy = 'days' | 'count'
  */
 export type CloseAction = 'tray' | 'exit'
 
-export type WebAccess = { running: boolean; error: string | null; urls: Array<AccessUrl> }
+export type WebAccess = {
+  running: boolean
+  error: string | null
+  urls: Array<AccessUrl>
+  /**
+   * Why there is no https link (on the tailnet), to show; None when there is one, or while looking.
+   */
+  httpsOff: string | null
+}
 
 export type AccessUrl = {
   /**

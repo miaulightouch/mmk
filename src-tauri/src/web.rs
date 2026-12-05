@@ -55,12 +55,18 @@ pub struct Hub {
     window: Mutex<Feed>,
     /// Meter updates sent to web clients.
     web: Mutex<Feed>,
+    /// HTTPS through Tailscale (src/tailscale.rs); None until first looked up.
+    https: Mutex<Option<crate::tailscale::Https>>,
 }
 
 struct Running {
     port: u16,
     task: tauri::async_runtime::JoinHandle<()>,
     ticker: tauri::async_runtime::JoinHandle<()>,
+    /// Serving over https on the tailnet too (the setting).
+    tailscale: bool,
+    /// Looks up Tailscale's certificate now and then, while `tailscale` (the integration) is on.
+    https: tauri::async_runtime::JoinHandle<()>,
     error: Arc<Mutex<Option<String>>>,
 }
 
@@ -74,6 +80,7 @@ impl Hub {
             pending: Mutex::new(None),
             window: Mutex::new(Feed::default()),
             web: Mutex::new(Feed::default()),
+            https: Mutex::new(None),
         }
     }
 }
@@ -339,16 +346,17 @@ pub fn new_key() -> String {
 }
 
 /// Start, restart or stop the server to match the settings.
-pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str) {
+pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str, tailscale: bool) {
     let hub = app.state::<Hub>();
     *hub.key.lock() = key.to_string();
     let mut running = hub.running.lock();
-    if running.as_ref().is_some_and(|r| enabled && r.port == port && r.error.lock().is_none()) {
+    if running.as_ref().is_some_and(|r| enabled && r.port == port && r.tailscale == tailscale && r.error.lock().is_none()) {
         return;
     }
     if let Some(r) = running.take() {
         r.task.abort();
         r.ticker.abort();
+        r.https.abort();
         hub.generation.send_modify(|g| *g += 1);
     }
     if !enabled {
@@ -366,13 +374,13 @@ pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str) {
             }
         };
         crate::log::info(format_args!("web: listening on port {port}"));
-        if let Err(err) = axum::serve(listener, router(a)).await {
-            crate::log::warn(format_args!("web: stopped: {err}"));
-            *e.lock() = Some(err.to_string());
-        }
+        // Serves until stopped (the task is aborted): errors on a connection end that connection only.
+        serve(listener, router(a.clone()), a).await;
     });
     let ticker = tauri::async_runtime::spawn(tick(app.clone()));
-    *running = Some(Running { port, task, ticker, error });
+    *hub.https.lock() = (!tailscale).then(|| crate::tailscale::Https::Off("Tailscale 整合沒有啟用（設定 > 遠端檢視）".into()));
+    let https = tauri::async_runtime::spawn(follow_https(app.clone(), tailscale));
+    *running = Some(Running { port, tailscale, task, ticker, https, error });
 }
 
 #[derive(Serialize)]
@@ -382,6 +390,8 @@ pub struct Access {
     running: bool,
     error: Option<String>,
     urls: Vec<AccessUrl>,
+    /// Why there is no https link (on the tailnet), to show; None when there is one, or while looking.
+    https_off: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -415,18 +425,31 @@ fn interfaces() -> Vec<(String, std::net::IpAddr)> {
 pub fn access(app: &AppHandle) -> Access {
     let hub = app.state::<Hub>();
     let running = hub.running.lock();
-    let Some(r) = running.as_ref() else { return Access { running: false, error: None, urls: vec![] } };
+    let Some(r) = running.as_ref() else { return Access { running: false, error: None, urls: vec![], https_off: None } };
     let error = r.error.lock().clone();
     let key = hub.key.lock().clone();
+    let https = hub.https.lock().clone();
+    let domain = match &https {
+        Some(crate::tailscale::Https::Ready { domain, .. }) => Some(domain.clone()),
+        _ => None,
+    };
     let urls = interfaces()
         .into_iter()
         .map(|(name, ip)| {
-            let url = format!("http://{ip}:{}/?k={key}", r.port);
+            // On the tailnet, at this PC's name there over https; elsewhere over http.
+            let url = match &domain {
+                Some(d) if crate::tailscale::is_tailnet_ip(&ip) => format!("https://{d}:{}/?k={key}", r.port),
+                _ => format!("http://{ip}:{}/?k={key}", r.port),
+            };
             let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).quiet_zone(true).build()).unwrap_or_default();
             AccessUrl { name, url, qr }
         })
         .collect();
-    Access { running: error.is_none(), error, urls }
+    let https_off = match https {
+        Some(crate::tailscale::Https::Off(why)) => Some(why),
+        _ => None,
+    };
+    Access { running: error.is_none(), error, urls, https_off }
 }
 
 /// Where the server's page opens, key included.
@@ -449,6 +472,94 @@ pub fn links(app: &AppHandle) -> Option<Links> {
     let lan_base = interfaces().first().map(|(_, ip)| base(&ip.to_string()));
     let local_base = base("localhost");
     Some(Links { local: format!("{local_base}?k={key}"), lan: lan_base.as_ref().map(|b| format!("{b}?k={key}")), shown: lan_base.unwrap_or(local_base) })
+}
+
+/// How long a certificate is used on after it was last fetched, while fetching fails. `tailscale cert` hands one
+/// out with at least a third of its 90 days left (it renews it before), so 25 days is within its life.
+const KEEP_CERT: Duration = Duration::from_secs(25 * 24 * 3600);
+
+/// Look up Tailscale's certificate now, then twice a day (`tailscale cert` renews it when it nears its end). When
+/// that fails for a while (Tailscale restarting, offline), the last one goes on being used while it is good, and it
+/// is tried again within the hour.
+async fn follow_https(app: AppHandle, on: bool) {
+    use crate::tailscale::Https;
+    if !on {
+        return;
+    }
+    let Ok((_, data)) = crate::data_dirs(&app) else { return };
+    let dir = data.join("tailscale");
+    let mut last_ok: Option<std::time::Instant> = None;
+    loop {
+        let d = dir.clone();
+        let mut wait = Duration::from_secs(12 * 3600);
+        if let Ok(h) = tauri::async_runtime::spawn_blocking(move || crate::tailscale::https(&d)).await {
+            let hub = app.state::<Hub>();
+            let mut https = hub.https.lock();
+            match &h {
+                Https::Ready { .. } => {
+                    last_ok = Some(std::time::Instant::now());
+                    *https = Some(h);
+                }
+                Https::Off(why) => {
+                    let keep = matches!(*https, Some(Https::Ready { .. })) && last_ok.is_some_and(|t| t.elapsed() < KEEP_CERT);
+                    if keep {
+                        crate::log::warn(format_args!("web: https: {why} (the last certificate is used on)"));
+                        wait = Duration::from_secs(3600);
+                    } else {
+                        crate::log::warn(format_args!("web: https: {why}"));
+                        *https = Some(h);
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(wait).await;
+    }
+}
+
+/// The https origin of this server on the tailnet, when it has Tailscale's certificate.
+fn https_origin(app: &AppHandle) -> Option<String> {
+    let hub = app.state::<Hub>();
+    let port = hub.running.lock().as_ref()?.port;
+    match hub.https.lock().as_ref()? {
+        crate::tailscale::Https::Ready { domain, .. } => Some(format!("https://{domain}:{port}")),
+        crate::tailscale::Https::Off(_) => None,
+    }
+}
+
+/// Serve http and https on one port: a connection that starts with a TLS handshake is https (with Tailscale's
+/// certificate, when there is one), any other is http.
+async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle) {
+    loop {
+        let stream = match listener.accept().await {
+            Ok((s, _)) => s,
+            // Out of sockets or the like, for a moment: keep going.
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let (router, app) = (router.clone(), app.clone());
+        tauri::async_runtime::spawn(async move {
+            let mut first = [0u8; 1];
+            let Ok(Ok(1)) = tokio::time::timeout(Duration::from_secs(30), stream.peek(&mut first)).await else { return };
+            if first[0] != 0x16 {
+                return serve_connection(stream, router).await;
+            }
+            let config = match app.state::<Hub>().https.lock().as_ref() {
+                Some(crate::tailscale::Https::Ready { config, .. }) => config.clone(),
+                _ => return,
+            };
+            let accept = tokio_rustls::TlsAcceptor::from(config).accept(stream);
+            if let Ok(Ok(s)) = tokio::time::timeout(Duration::from_secs(10), accept).await {
+                serve_connection(s, router).await;
+            }
+        });
+    }
+}
+
+async fn serve_connection<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static>(stream: S, router: Router) {
+    let service = hyper_util::service::TowerToHyperService::new(router);
+    let _ = hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), service).await;
 }
 
 fn router(app: AppHandle) -> Router {
@@ -552,6 +663,8 @@ async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers
                 Err(e) => return (StatusCode::NOT_FOUND, e).into_response(),
             }
         }
+        // Where the page opens over https (on the tailnet), for an http page to move to; null without it.
+        "web_https" => serde_json::to_string(&https_origin(&app)),
         "game_names" => serde_json::to_string(&crate::game_names(st)),
         "icons_ready" => serde_json::to_string(&crate::icons_ready(st)),
         _ => return (StatusCode::FORBIDDEN, "唯讀").into_response(),
@@ -587,7 +700,12 @@ async fn asset(AxState(app): AxState<AppHandle>, uri: Uri) -> Response {
             if let Ok(v) = HeaderValue::from_str(&a.mime_type) {
                 h.insert(header::CONTENT_TYPE, v);
             }
-            h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+            // An http page may check whether the https one can be reached (src/lib/web.ts), at that origin alone.
+            let csp = match https_origin(&app) {
+                Some(o) => HeaderValue::from_str(&CSP.replace("connect-src 'self'", &format!("connect-src 'self' {o}"))).ok(),
+                None => None,
+            };
+            h.insert(header::CONTENT_SECURITY_POLICY, csp.unwrap_or(HeaderValue::from_static(CSP)));
             // Hashed file names can be kept; the page itself is checked each time.
             let cache = if path.starts_with("/assets/") { "max-age=31536000, immutable" } else { "no-cache" };
             h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));

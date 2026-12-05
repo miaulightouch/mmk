@@ -5,6 +5,7 @@ mod history;
 mod log;
 mod replay;
 mod sysstat;
+mod tailscale;
 mod tray;
 #[cfg(test)]
 mod types_ts;
@@ -59,6 +60,8 @@ pub struct Config {
     pub web_port: u16,
     /// Key web clients need; made on first start.
     pub web_key: String,
+    /// Also serve over https on the tailnet, with Tailscale's certificate (src/tailscale.rs); off until turned on.
+    pub web_tailscale: bool,
 
     /// What closing the window does.
     pub close_action: CloseAction,
@@ -129,6 +132,7 @@ impl Default for Config {
             capture_count: 200,
             web_enabled: false,
             web_port: 16800,
+            web_tailscale: false,
             web_key: String::new(),
             close_action: CloseAction::Tray,
             start_in_tray: false,
@@ -317,7 +321,7 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     state.engine.step_ms.store(step_ms(config.chart_step), Ordering::Relaxed);
     state.engine.chart_actors.store(config.chart_actors, Ordering::Relaxed);
     state.engine.history.set_keep_days(config.history_days);
-    web::apply(&app, config.web_enabled, config.web_port, &config.web_key);
+    web::apply(&app, config.web_enabled, config.web_port, &config.web_key, config.web_tailscale);
     *state.config.lock() = config;
     save_config(&state)?;
     tray::refresh(&app);
@@ -358,7 +362,7 @@ fn dev_data_dir() -> Option<PathBuf> {
 }
 
 /// Where settings and data (fights, recordings, log) are kept.
-fn data_dirs(app: &AppHandle) -> tauri::Result<(PathBuf, PathBuf)> {
+pub(crate) fn data_dirs(app: &AppHandle) -> tauri::Result<(PathBuf, PathBuf)> {
     #[cfg(feature = "dev")]
     if let Some(d) = dev_data_dir() {
         return Ok((d.clone(), d));
@@ -618,6 +622,12 @@ fn web_access(app: AppHandle) -> web::Access {
     web::access(&app)
 }
 
+/// Tailscale is installed on this PC (its integration can be turned on).
+#[tauri::command]
+fn tailscale_installed() -> bool {
+    tailscale::installed()
+}
+
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
 fn game_names(state: State<'_, App>) -> Option<Arc<Names>> {
@@ -742,7 +752,7 @@ pub fn run() {
                 config.web_key = web::new_key();
             }
             app.manage(web::Hub::new());
-            let web = (config.web_enabled, config.web_port, config.web_key.clone());
+            let web = (config.web_enabled, config.web_port, config.web_key.clone(), config.web_tailscale);
             let names = Arc::new(OnceLock::new());
             let icons = Arc::new(AtomicBool::new(false));
             let captures_dir = data_dir.join("captures");
@@ -758,7 +768,7 @@ pub fn run() {
             let st = App { engine, captures_dir, names, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
-            web::apply(app.handle(), web.0, web.1, &web.2);
+            web::apply(app.handle(), web.0, web.1, &web.2, web.3);
             tray::create(app.handle())?;
             if !in_tray {
                 open_main_window(app.handle(), gpu)?;
@@ -797,6 +807,7 @@ pub fn run() {
             open_captures_dir,
             has_captures,
             web_access,
+            tailscale_installed,
             update::app_version,
             update::check_update,
             update::update_state,

@@ -76,6 +76,7 @@ export async function createFixture(): Promise<Backend> {
     captureCount: 200,
     webEnabled: false,
     webPort: 16800,
+    webTailscale: false,
     webKey: '',
     closeAction: 'tray',
     startInTray: false,

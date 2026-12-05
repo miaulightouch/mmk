@@ -38,6 +38,19 @@ const tab = ref<string>('capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((t) => t.key !== 'dev' || dev.value || hasCaptures.value))
 
+/** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
+const tailscale = ref(false)
+watch(tab, (t) => {
+  if (t === 'web') void api.tailscaleInstalled().then((x) => (tailscale.value = x), () => {})
+})
+/** Under the Tailscale button. */
+const tailscaleHint = computed(() => {
+  if (!tailscale.value && !form.value?.webTailscale) return '這台電腦沒有安裝 Tailscale。'
+  return form.value?.webTailscale
+    ? '已啟用：從 Tailscale 網路以安全連線（https）開啟，手機可以保持螢幕常亮。需要在 Tailscale 管理後台開啟 HTTPS。'
+    : '啟用後，從 Tailscale 網路以安全連線（https）開啟，手機可以保持螢幕常亮。需要在 Tailscale 管理後台開啟 HTTPS。'
+})
+
 // The app looks for updates at start and every few hours; again here if no look has got through yet.
 watch(tab, (t) => {
   if (t !== 'about') return
@@ -314,6 +327,15 @@ onMounted(async () => {
                 <SettingRow title="存取密鑰" hint="重新產生後，舊連結就會失效。" :off="!form.webEnabled">
                   <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
                   <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey">重新產生</button>
+                </SettingRow>
+                <SettingRow title="Tailscale 安全連線" :hint="tailscaleHint" :off="!form.webEnabled">
+                  <div flex flex-col items-end gap-1>
+                    <button type="button" class="btn" :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)" @click="form.webTailscale = !form.webTailscale">
+                      {{ form.webTailscale ? '停用' : '啟用' }}
+                    </button>
+                    <!-- The certificate is public: its name goes into the Certificate Transparency logs for good. -->
+                    <small v-if="tailscale || form.webTailscale" max-w-60 text-right text-xs leading-snug text-warn>啟用後，這台電腦在 Tailscale 的名稱會出現在公開的憑證紀錄，而且無法撤回。</small>
+                  </div>
                 </SettingRow>
               </template>
 

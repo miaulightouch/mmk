@@ -31,7 +31,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
 # Tauri's own runtime (tauri::async_runtime); the same version requirement as Tauri's, so there is one copy.
-tokio = { version = "1", default-features = false, features = ["net", "sync", "macros", "time"] }
+tokio = { version = "1", default-features = false, features = ["net", "sync", "macros", "time", "io-util"] }
 futures-util = { version = "0.3", default-features = false }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 if-addrs = "0.15"
@@ -55,6 +55,11 @@ windows-sys = { version = "0.61", features = [
 tauri-plugin-window-state = "2.5.1"
 parking_lot = "0.12"
 miniz_oxide = "0.8"
+# HTTPS for the web view with Tailscale's certificate (src/tailscale.rs): rustls on ring, and hyper to serve a TLS stream.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pki-types = { version = "1.12", features = ["std"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["server", "http1", "tokio", "service"] }
 
 [workspace]
 resolver = "3"

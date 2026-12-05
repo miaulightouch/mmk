@@ -56,6 +56,7 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   iconsReady: () => call<boolean>('icons_ready'),
   webAccess: () => call<WebAccess>('web_access'),
+  tailscaleInstalled: () => call<boolean>('tailscale_installed'),
   appVersion: () => call<string>('app_version'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
   updateState: () => call<UpdateState>('update_state'),
