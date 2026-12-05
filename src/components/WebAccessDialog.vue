@@ -12,7 +12,7 @@ const shown = ref(0)
 const { copy, copied } = useClipboard({ legacy: false })
 
 async function show() {
-  access.value = await api.webAccess().catch((e) => ({ running: false, error: String(e), urls: [] }))
+  access.value = await api.webAccess().catch((e) => ({ running: false, error: String(e), urls: [], httpsOff: null }))
   shown.value = 0
   open.value = true
 }
@@ -52,6 +52,12 @@ const host = (url: string) => new URL(url).hostname
       </div>
       <small text-xs text-muted>
         手機要和這台電腦在同一個網路（或同一個 Tailscale 網路）。網址含存取密鑰，請勿外流；要作廢舊連結，到設定重新產生密鑰。
+      </small>
+      <small v-if="access.httpsOff" text-xs text-muted>
+        手機要保持螢幕常亮需要安全連線（https），要透過 Tailscale：{{ access.httpsOff }}。
+      </small>
+      <small v-else text-xs text-muted>
+        從 Tailscale 網路開的連結是安全連線（https），手機可以保持螢幕常亮；區網的連結開啟後，手機有連上 Tailscale 時也會自己換過去。
       </small>
     </template>
     <template #actions>
