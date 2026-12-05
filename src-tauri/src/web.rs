@@ -368,10 +368,13 @@ pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str, tailscale: bo
         let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
             Ok(l) => l,
             Err(err) => {
+                crate::log::warn(format_args!("web: port {port} not available: {err}"));
                 *e.lock() = Some(format!("無法使用連接埠 {port}：{err}"));
                 return;
             }
         };
+        crate::log::info(format_args!("web: listening on port {port}"));
+        // Serves until stopped (the task is aborted): errors on a connection end that connection only.
         serve(listener, router(a.clone()), a).await;
     });
     let ticker = tauri::async_runtime::spawn(tick(app.clone()));
