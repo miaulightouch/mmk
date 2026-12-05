@@ -33,7 +33,7 @@ async function checkPage(page: import('@playwright/test').Page, what: string) {
   const s = await page.evaluate(sweep)
   s.cut = unknown(s.cut)
   s.over = unknown(s.over)
-  expect(s, what).toMatchObject({ cut: [], wrapped: [], over: [], pageOver: 0, outside: [] })
+  expect(s, what).toMatchObject({ cut: [], wrapped: [], over: [], icons: [], pageOver: 0, outside: [] })
 }
 
 for (const id of [BOSS, EFFECTS]) {

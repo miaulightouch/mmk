@@ -53,7 +53,7 @@ for (const id of [BOSS, BOSS2, DUNGEON]) {
       await checkSkills(page, what)
       const s = await page.evaluate(sweep)
       s.cut = unknown(s.cut)
-      expect(s, what).toMatchObject({ cut: [], wrapped: [], over: [], pageOver: 0, outside: [] })
+      expect(s, what).toMatchObject({ cut: [], wrapped: [], over: [], icons: [], pageOver: 0, outside: [] })
     }
     // One player's skills.
     await page.locator(RANK.who).first().click()

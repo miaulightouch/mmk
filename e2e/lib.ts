@@ -428,6 +428,23 @@ export function sweep() {
     const d = right - (e.getBoundingClientRect().right - parseFloat(cs.paddingRight))
     if (d > 0.05) over.push(`${where(e)} » "${e.textContent!.trim().slice(0, 16)}" +${d.toFixed(2)}`)
   }
+  // Safari leaves a picture's width out of a table column's (as if it could shrink to nothing), and the text beside
+  // it is cut by as much; Playwright's WebKit does not do this, so the rule is checked as written: an image, or an
+  // empty box standing in for one, in a table cell keeps its width as a minimum.
+  const icons: string[] = []
+  for (const e of document.querySelectorAll('td *, th *')) {
+    const w = e.getBoundingClientRect().width
+    const picture = /^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName) || (!e.textContent!.trim() && !e.children.length)
+    const cs = getComputedStyle(e)
+    // Only beside text that gives way (cut with …): that text is what Safari takes the room from.
+    const beside = [...e.parentElement!.children].some(
+      (c) => c !== e && getComputedStyle(c).textOverflow === 'ellipsis',
+    )
+    if (!vis(e) || !picture || !beside || cs.display === 'inline' || cs.position === 'absolute') continue
+    const min = parseFloat(cs.minWidth)
+    if (!(min >= w - 0.5))
+      icons.push(`${where(e)} » ${e.tagName.toLowerCase()} ${w.toFixed(0)}px, min-width ${cs.minWidth}`)
+  }
   const main = document.querySelector('main')
   const pageOver = Math.max(
     document.scrollingElement!.scrollWidth - innerWidth,
@@ -440,5 +457,5 @@ export function sweep() {
     )
     .slice(0, 3)
     .map((e) => `${e.tagName} "${e.textContent!.trim().slice(0, 12)}"`)
-  return { cut, wrapped, over, pageOver, outside }
+  return { cut, wrapped, over, icons, pageOver, outside }
 }

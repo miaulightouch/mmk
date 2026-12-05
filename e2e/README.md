@@ -9,13 +9,13 @@ The data is real. `e2e/fixtures/<id>.json` is what the app answers for a saved f
 fight, its per-skill timeline and the hits of its leading players. `src/dev/fixture.ts` serves these files as
 the backend (`/?fixture=102,123`, `&live=106&speed=6` plays a fight live). The fights are:
 
-| id | what |
-|---|---|
-| 102, 106 | field boss, 38 to 39 players |
-| 3 | dungeon party, a long fight |
-| 123 | dungeon party, with status effects (the hits tab) |
-| 86 | 16 players |
-| 88 | 8 players |
+| id       | what                                              |
+| -------- | ------------------------------------------------- |
+| 102, 106 | field boss, 38 to 39 players                      |
+| 3        | dungeon party, a long fight                       |
+| 123      | dungeon party, with status effects (the hits tab) |
+| 86       | 16 players                                        |
+| 88       | 8 players                                         |
 
 ```sh
 npm run e2e                                   # all of them
@@ -49,21 +49,22 @@ check.
 
 ## The layout rules, and where they are checked
 
-| Rule | Test |
-|---|---|
-| Ranking, list, skill rows are 25 px | `meter.spec` ranking and skills, `analysis.spec` list |
-| Number columns are as wide as their widest text: never cut, never wrapped, at most 3 px spare; cells have 8 px of padding | same |
-| A name stays on one line and is cut (with …, whole in its tooltip) only when its row has no room left | same: a cut name must leave ≤ 1 px before the damage |
-| A skill name is cut only at its cap, or when the damage bar beside it has under 4 px to give | `meter.spec`, `analysis.spec` skills tab (the iPhone 「狂…」 case) |
-| Numbers hold in other fonts and fractional widths | `meter.spec` fonts |
-| Number cards: one row where they fit; an upright phone gets two rows of three; nothing cut | `meter.spec` cards, `analysis.spec` |
-| Replay bar is one row at every size and speed | `meter.spec` replay bar |
-| The 「前 N 秒」 list has one line a row, and only a target is cut | `analysis.spec` hits tab |
-| Tabs are one row; the page is never wider than the window; the title name is whole | `analysis.spec` |
-| While a fight grows, a number is never painted wider than its cell, even for one frame | `live.spec` |
-| Every state: no text cut without a tooltip, nothing wrapped, nothing past the window | every spec (`sweep`) |
-| The chart's vertical scale fits the part in view, not a spike outside it | `src/lib/__tests__/series.test.ts` |
-| No page error or console.error | every test |
+| Rule                                                                                                                                                                                                                                                                                        | Test                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Ranking, list, skill rows are 25 px                                                                                                                                                                                                                                                         | `meter.spec` ranking and skills, `analysis.spec` list              |
+| Number columns are as wide as their widest text: never cut, never wrapped, at most 3 px spare; cells have 8 px of padding                                                                                                                                                                   | same                                                               |
+| A name stays on one line and is cut (with …, whole in its tooltip) only when its row has no room left                                                                                                                                                                                       | same: a cut name must leave ≤ 1 px before the damage               |
+| A skill name is cut only at its cap, or when the damage bar beside it has under 4 px to give                                                                                                                                                                                                | `meter.spec`, `analysis.spec` skills tab (the iPhone 「狂…」 case) |
+| An icon (picture, or the empty box standing in for one) beside text that can be cut keeps its width as `min-width`. Safari leaves such a picture out of a table column's width and cuts the text by as much; Playwright's WebKit does not reproduce that, so the rule is checked as written | `sweep()` `icons`, in `meter.spec` and `analysis.spec`             |
+| Numbers hold in other fonts and fractional widths                                                                                                                                                                                                                                           | `meter.spec` fonts                                                 |
+| Number cards: one row where they fit; an upright phone gets two rows of three; nothing cut                                                                                                                                                                                                  | `meter.spec` cards, `analysis.spec`                                |
+| Replay bar is one row at every size and speed                                                                                                                                                                                                                                               | `meter.spec` replay bar                                            |
+| The 「前 N 秒」 list has one line a row, and only a target is cut                                                                                                                                                                                                                           | `analysis.spec` hits tab                                           |
+| Tabs are one row; the page is never wider than the window; the title name is whole                                                                                                                                                                                                          | `analysis.spec`                                                    |
+| While a fight grows, a number is never painted wider than its cell, even for one frame                                                                                                                                                                                                      | `live.spec`                                                        |
+| Every state: no text cut without a tooltip, nothing wrapped, nothing past the window                                                                                                                                                                                                        | every spec (`sweep`)                                               |
+| The chart's vertical scale fits the part in view, not a spike outside it                                                                                                                                                                                                                    | `src/lib/__tests__/series.test.ts`                                 |
+| No page error or console.error                                                                                                                                                                                                                                                              | every test                                                         |
 
 What still needs a person: how it looks and reads (colors, spacing that feels off), and the iPhone's own fonts.
 No machine here has them. WebKit with other fonts covers the widths, but not those exact glyphs.
