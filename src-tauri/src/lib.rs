@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod e2e_fixtures;
 mod engine;
 mod history;
 mod log;

@@ -60,10 +60,10 @@ export const RANK_TD = 'px-1 py-0.5 border-b border-line/60 whitespace-nowrap'
   <div relative flex items-center justify-between h-5 rounded bg-raised :title="amountTitle">
     <i ref="fill" absolute inset-y-0 left-0 rounded class="bg-white/10" :style="covered ? { width, background: color, opacity: 0.5 } : { width }"></i>
     <span ref="who" relative flex items-center gap-0.5 min-w-0 pl-1 whitespace-nowrap text-sm text-strong text-shadow-sm :class="{ 'font-semibold': self }">
-      <img v-if="jobIcon" shrink-0 size-5 :src="jobIcon" :alt="job" :title="job" @error="hideBroken" />
+      <img v-if="jobIcon" shrink-0 size-5 min-w-5 :src="jobIcon" :alt="job" :title="job" @error="hideBroken" />
       <Icon v-else-if="side === 'pet'" shrink-0 p-px text-chip name="pet" :size="18" label="寵物" />
       <Icon v-else-if="side === 'companion'" shrink-0 p-px text-chip name="companion" :size="18" label="同伴" />
-      <i v-else-if="names.iconsReady" shrink-0 size-5></i>
+      <i v-else-if="names.iconsReady" shrink-0 size-5 min-w-5></i>
       <button
         v-if="starName"
         type="button"

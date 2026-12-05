@@ -4,7 +4,7 @@
 import { computed, ref, useTemplateRef } from 'vue'
 import ActorBar, { RANK_TD, RANK_TH } from '@/components/meter/ActorBar.vue'
 import { useColumnWidths } from '@/lib/columns'
-import { compact, fmt, pct } from '@/lib/format'
+import { compact, fmt, pct, rankCount } from '@/lib/format'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 
@@ -49,7 +49,8 @@ const { widths } = useColumnWidths(table, rows, () => {
   return { rank: col('#', 'rank'), share: col('占比', 'share'), dps: col('DPS', 'dps'), hits: col('命中', 'hits'), crit: col('爆擊', 'crit'), max: col('最高', 'max') }
 })
 
-const count = computed(() => (rows.value.length ? `${rows.value.length} 名` : ''))
+// The view sends the top ones only: with more on our side, how many there are and how many are listed.
+const count = computed(() => rankCount(rows.value.length, meter.view?.actors.length ?? 0, meter.view?.actorCount ?? 0))
 
 const TH = RANK_TH
 // Numbers are never cut short: their columns are as wide as they are.

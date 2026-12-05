@@ -12,3 +12,7 @@
 /.cargo/
 /src/dev/names.json
 /src/dev/icons/
+
+# Playwright (e2e/)
+/playwright-report
+/test-results

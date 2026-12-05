@@ -15,7 +15,7 @@ import { useCanvas } from '@/lib/chart/canvas'
 import { usePointerGestures } from '@/lib/chart/gestures'
 import { laneTip, type Tip } from '@/lib/chart/tip'
 import { compact, units } from '@/lib/format'
-import { at, skillUses, smooth, smoothPoints } from '@/lib/series'
+import { at, scaleTop, skillUses, smooth, smoothPoints } from '@/lib/series'
 import { theme } from '@/lib/theme'
 import { SCALE, useChartViewStore } from '@/stores/chartView'
 import { useMeterStore } from '@/stores/meter'
@@ -96,9 +96,7 @@ const { schedule } = useCanvas(
     const stop = (l: (typeof series)[number]) => Math.min(full === null ? l.pts.length : full, Math.ceil(last / S) + 1)
     // The vertical scale fits the points drawn, so a part of the fight zoomed or scrolled to is not flattened by a
     // higher point elsewhere. The point just past each edge counts too: the line to it is partly in view.
-    let peak = 0
-    for (const l of series) for (let i = a, b = stop(l); i < b; i++) peak = Math.max(peak, valueAt(l, i, S))
-    const ym = Math.max(1, peak) * 1.08
+    const ym = scaleTop(series, a, stop, (l, i) => valueAt(l, i, S))
     const Y = (y: number) => top + ph - (y / ym) * ph
     /** Center of point i. */
     const xs = (i: number) => X((i + 0.5) * S)
