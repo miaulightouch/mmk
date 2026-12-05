@@ -136,7 +136,7 @@ const views = computed(() => {
                   :style="{ background: r.color }"
                   :title="r.owner"
                 >{{ r.slot }}</b>
-                <b v-else shrink-0 size-3 mx-0.5 rounded border-2 :style="{ borderColor: r.color }" :title="r.owner"></b>
+                <b v-else shrink-0 size-3 min-w-3 mx-0.5 rounded border-2 :style="{ borderColor: r.color }" :title="r.owner"></b>
                 <img v-if="r.icon" :class="ICON" rounded-full :src="r.icon" alt="" @error="hideBroken" />
                 <i v-else-if="names.iconsReady" :class="ICON"></i>
                 <span :class="WRAP" :title="r.name">{{ r.name }}</span>

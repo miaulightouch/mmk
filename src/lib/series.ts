@@ -47,6 +47,15 @@ export function skillUses(casts: [number, number][], nameOf: (skill: number) => 
   return out
 }
 
+/** Top of a chart's vertical scale: the highest of points `from` up to (not including) `to(line)` of each line, with a
+ * little room above (never under 1). Only the points drawn count, so a stretch zoomed or scrolled to is not flattened
+ * by a higher point elsewhere in the fight. */
+export function scaleTop<L>(lines: L[], from: number, to: (l: L) => number, value: (l: L, i: number) => number) {
+  let peak = 0
+  for (const l of lines) for (let i = from, b = to(l); i < b; i++) peak = Math.max(peak, value(l, i))
+  return Math.max(1, peak) * 1.08
+}
+
 /** m:ss, with tenths when points are finer than a second. */
 export function at(t: number, step: number) {
   return step < 1 ? `${dur(Math.floor(t))}.${Math.floor((t % 1) * 10 + 1e-6)}` : dur(Math.floor(t))

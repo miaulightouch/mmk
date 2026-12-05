@@ -11,7 +11,10 @@ import { inTauri, useBackend } from './lib/backend'
 
 // Outside the app: opened from another device, or (vite dev server) recorded views played back.
 if (!inTauri) {
-  if (import.meta.env.DEV && !new URLSearchParams(location.search).has('k')) useBackend((await import('./dev/mock')).createMock())
+  const q = new URLSearchParams(location.search)
+  // Saved fights the app produced, for the UI's tests (e2e/).
+  if (import.meta.env.DEV && q.has('fixture')) useBackend(await (await import('./dev/fixture')).createFixture())
+  else if (import.meta.env.DEV && !q.has('k')) useBackend((await import('./dev/mock')).createMock())
   else {
     useBackend((await import('./lib/web')).createWeb())
     ;(await import('./lib/awake')).keepAwake()

@@ -51,6 +51,7 @@ const ICONS = {
 <template>
   <svg
     class="shrink-0"
+    :style="{ minWidth: `${props.size ?? 16}px` }"
     viewBox="0 0 24 24"
     :width="props.size ?? 16"
     :height="props.size ?? 16"
