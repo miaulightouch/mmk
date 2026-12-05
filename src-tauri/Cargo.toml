@@ -1,0 +1,94 @@
+[package]
+name = "mmk"
+description = "Mabinogi Mobile kit: passive DPS meter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# not `mmk`: the lib name must differ from the bin name
+name = "mmk_lib"
+
+[features]
+# Tools for developing (playing a recording in place of capturing: MMK_REPLAY). On in every build but the
+# ones made for release, which turn it off: `tauri build -- --no-default-features`.
+default = ["dev"]
+dev = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# TypeScript declarations of what the app sends, made in tests (src/types_ts.rs).
+[dev-dependencies]
+mmk-core = { workspace = true, features = ["ts"] }
+ts-rs = "12"
+
+[dependencies]
+mmk-core.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
+# Tauri's own runtime (tauri::async_runtime); the same version requirement as Tauri's, so there is one copy.
+tokio = { version = "1", default-features = false, features = ["net", "sync", "macros", "time"] }
+futures-util = { version = "0.3", default-features = false }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+if-addrs = "0.15"
+getrandom = "0.3"
+# Self-update (src/update.rs).
+# TLS by Windows (SChannel) and its root certificates.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+minisign-verify = "0.3"
+base64 = "0.22"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Memory",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_System_Time",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+tauri-plugin-window-state = "2.5.1"
+parking_lot = "0.12"
+miniz_oxide = "0.8"
+
+[workspace]
+resolver = "3"
+members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# Private (miaulightouch/mmk-core): CI reads it with a deploy key. To build against a local copy, see
+# README.md (Requirements).
+mmk-core = { git = "ssh://git@github.com/miaulightouch/mmk-core.git", branch = "main" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Dependencies for size; the decoding path (our crates and the decompressors it runs per packet) for speed.
+[profile.release.package."*"]
+opt-level = "s"
+
+[profile.release.package.lz4_flex]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.brotli-decompressor]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3

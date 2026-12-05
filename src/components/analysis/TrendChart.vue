@@ -1,0 +1,255 @@
+<script setup lang="ts">
+// DPS over the whole fight: the player in view's line and those ticked beside it, with our side's average per
+// player dashed; for everyone, one line per player for the top few. Stretches where the player did no damage are shaded red (gray where nobody did); the best
+// 10 seconds are marked; targets broken get 破. Dragging across picks a span of time for the rest of the
+// page; a double click or the clear button drops it. On touch, a sideways drag picks and a tap shows values.
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import ChartTip from '@/components/chart/ChartTip.vue'
+import { drawBreaks, drawXLabels, drawYGrid } from '@/lib/chart/axes'
+import { useCanvas } from '@/lib/chart/canvas'
+import type { Tip } from '@/lib/chart/tip'
+import { BEST_SECS, GAP_SECS, TEAM_LINES, gaps, perSecond, type Fight, type Span, type Who } from '@/lib/analysis'
+import { compact, units } from '@/lib/format'
+import { at, smoothPoints } from '@/lib/series'
+import { alpha, theme } from '@/lib/theme'
+import { useNamesStore } from '@/stores/names'
+
+const props = defineProps<{
+  fight: Fight
+  /** One player, or everyone (null). */
+  who: Who | null
+  /** Those to compare (ticked in the list): their lines instead. */
+  compare: Who[]
+  /** Seconds picked, or null for all. */
+  range: [number, number] | null
+  best: { from: number; secs: number } | null
+  /** Seconds averaged per point. */
+  smoothSecs: number
+}>()
+const emit = defineEmits<{ range: [value: [number, number] | null] }>()
+const names = useNamesStore()
+
+const PAD = { l: 48, r: 10, t: 16, b: 22 }
+const canvas = useTemplateRef('canvas')
+
+interface Line {
+  name: string
+  color: string
+  pts: Float64Array
+  dashed?: boolean
+}
+const lines = computed<Line[]>(() => {
+  const f = props.fight
+  const k = smoothPoints(props.smoothSecs, f.S)
+  const line = (w: Who): Line => ({ name: w.name, color: w.color, pts: perSecond(w.dmg, f.n, f.S, k) })
+  // The player in view first, then those ticked beside them.
+  const own = [...(props.who ? [props.who] : []), ...props.compare.filter((w) => w.id !== props.who?.id)]
+  if (own.length) {
+    const avg = perSecond(f.team, f.n, f.S, k).map((x) => x / f.count)
+    return f.count > 1 ? [...own.map(line), { name: '隊伍平均', color: theme().muted, pts: avg, dashed: true }] : own.map(line)
+  }
+  // Everyone: the top few only; thirty lines tell nothing apart.
+  return f.actors.slice(0, TEAM_LINES).map(line)
+})
+const ymax = computed(() => {
+  let m = 1
+  for (const l of lines.value) for (const p of l.pts) if (p > m) m = p
+  return m * 1.08
+})
+/** Gaps to shade: each point red (the player did nothing) or gray (nobody did). */
+const quiet = computed(() => {
+  const f = props.fight
+  const min = Math.max(1, Math.round(GAP_SECS / f.S))
+  return gaps(props.who?.dmg ?? f.team, [0, f.n], min)
+})
+
+const tip = shallowRef<Tip | null>(null)
+const width = ref(0)
+let hover: number | null = null
+/** Drag in progress: start and current x, CSS px. */
+let drag: { x0: number; x1: number; id: number; touch: boolean } | null = null
+
+/** The axis runs to the end of the fight (its last point may cover a little past it). */
+const end = () => props.fight.duration
+const plotW = (w: number) => Math.max(1, w - PAD.l - PAD.r)
+const Xof = (w: number) => (t: number) => PAD.l + (t / end()) * plotW(w)
+const Tof = (x: number) => Math.min(end(), Math.max(0, ((x - PAD.l) / plotW(canvas.value?.clientWidth ?? 1)) * end()))
+
+const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
+  const ctx = begin()
+  width.value = w
+  const f = props.fight
+  const t = theme()
+  const X = Xof(w)
+  const ph = h - PAD.t - PAD.b
+  const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
+  const ym = ymax.value
+  const Y = (y: number) => PAD.t + ph - (y / ym) * ph
+  /** Point i at its middle; the first and last at the axis's ends, so the line spans it. */
+  const xs = (i: number) => X(i === 0 ? 0 : i === f.n - 1 ? end() : (i + 0.5) * f.S)
+
+  // Gaps, under everything.
+  for (const [a, z] of quiet.value)
+    for (let i = a; i < z; i++) {
+      ctx.fillStyle = props.who && f.team[i]! > 0 ? alpha(t.bad, 0.16) : alpha(t.muted, 0.14)
+      ctx.fillRect(X(i * f.S), PAD.t, X(Math.min(end(), (i + 1) * f.S)) - X(i * f.S) + 0.5, ph)
+    }
+  // Best stretch.
+  const b = props.best
+  if (b) {
+    const x0 = X(b.from),
+      x1 = X(b.from + b.secs)
+    ctx.fillStyle = alpha(t.accent, 0.1)
+    ctx.fillRect(x0, PAD.t, x1 - x0, ph)
+    ctx.strokeStyle = alpha(t.accent, 0.7)
+    ctx.lineWidth = 1
+    ctx.strokeRect(Math.round(x0) + 0.5, PAD.t + 0.5, Math.max(1, Math.round(x1 - x0) - 1), ph - 1)
+    ctx.font = t.uiFont
+    ctx.fillStyle = t.accent
+    ctx.textBaseline = 'bottom'
+    ctx.textAlign = x0 > w - 90 ? 'right' : 'left'
+    ctx.fillText(`最強 ${BEST_SECS} 秒`, x0 > w - 90 ? x1 : x0, PAD.t - 2)
+  }
+
+  drawYGrid(ctx, plot, ym, 4, t)
+  drawXLabels(ctx, 0, end(), Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
+
+  // Lines; the first over the area it fills (one player).
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(PAD.l, 0, w - PAD.l - PAD.r, h)
+  ctx.clip()
+  const path = (pts: Float64Array) => {
+    ctx.beginPath()
+    for (let i = 0; i < f.n; i++) {
+      if (i === 0) ctx.moveTo(xs(i), Y(pts[i]!))
+      else ctx.lineTo(xs(i), Y(pts[i]!))
+    }
+  }
+  if (props.who && !props.compare.some((w) => w.id !== props.who?.id) && lines.value[0]) {
+    const l = lines.value[0]
+    path(l.pts)
+    ctx.lineTo(xs(f.n - 1), PAD.t + ph)
+    ctx.lineTo(xs(0), PAD.t + ph)
+    ctx.closePath()
+    ctx.fillStyle = alpha(l.color, 0.15)
+    ctx.fill()
+  }
+  ctx.lineJoin = 'round'
+  for (const l of [...lines.value].reverse()) {
+    path(l.pts)
+    ctx.strokeStyle = l.color
+    ctx.lineWidth = l.dashed ? 1.5 : 2
+    ctx.setLineDash(l.dashed ? [5, 4] : [])
+    ctx.stroke()
+  }
+  ctx.setLineDash([])
+  drawBreaks(ctx, f.breaks, 0, end(), X, plot, t)
+  ctx.restore()
+
+  // The span picked (or being dragged): the rest dimmed.
+  const r = drag ? ([Tof(Math.min(drag.x0, drag.x1)), Tof(Math.max(drag.x0, drag.x1))] as const) : props.range
+  if (r) {
+    ctx.fillStyle = alpha(t.bg, 0.6)
+    ctx.fillRect(PAD.l, PAD.t, X(r[0]) - PAD.l, ph)
+    ctx.fillRect(X(r[1]), PAD.t, w - PAD.r - X(r[1]), ph)
+    ctx.strokeStyle = t.accent
+    ctx.lineWidth = 1
+    for (const s of r) {
+      ctx.beginPath()
+      ctx.moveTo(Math.round(X(s)) + 0.5, PAD.t)
+      ctx.lineTo(Math.round(X(s)) + 0.5, PAD.t + ph)
+      ctx.stroke()
+    }
+  }
+
+  // Hovered point.
+  const i = hover
+  if (i === null || drag) {
+    tip.value = null
+    return
+  }
+  ctx.strokeStyle = t.grid
+  ctx.beginPath()
+  ctx.moveTo(Math.round(xs(i)) + 0.5, PAD.t)
+  ctx.lineTo(Math.round(xs(i)) + 0.5, PAD.t + ph)
+  ctx.stroke()
+  for (const l of lines.value) {
+    ctx.fillStyle = l.color
+    ctx.beginPath()
+    ctx.arc(xs(i), Y(l.pts[i]!), 3, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  // One player: it and the average. Everyone: those doing damage, most first.
+  const shown = props.who ? lines.value : lines.value.filter((l) => l.pts[i]! > 0).sort((a, b) => b.pts[i]! - a.pts[i]!)
+  tip.value = {
+    left: xs(i),
+    time: at(i * f.S, f.S),
+    rows: shown.map((l) => ({ color: l.color, name: l.name, value: compact(l.pts[i]!) })),
+    casts: [],
+    breaks: f.breaks.filter(([s]) => s >= i * f.S && s < (i + 1) * f.S).map(([, k]) => names.monsterName(k) || '目標'),
+  }
+})
+
+function pointAt(x: number) {
+  const f = props.fight
+  if (x < PAD.l || x > (canvas.value?.clientWidth ?? 0) - PAD.r) return null
+  return Math.min(f.n - 1, Math.max(0, Math.floor(Tof(x) / f.S)))
+}
+const local = (e: PointerEvent) => e.clientX - canvas.value!.getBoundingClientRect().left
+
+function down(e: PointerEvent) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  const x = local(e)
+  if (x < PAD.l - 4) return
+  drag = { x0: x, x1: x, id: e.pointerId, touch: e.pointerType !== 'mouse' }
+  canvas.value!.setPointerCapture(e.pointerId)
+}
+function move(e: PointerEvent) {
+  const x = local(e)
+  if (drag && drag.id === e.pointerId) {
+    drag.x1 = x
+    if (Math.abs(drag.x1 - drag.x0) > 4) hover = null
+  } else if (e.pointerType === 'mouse') hover = pointAt(x)
+  schedule()
+}
+function up(e: PointerEvent) {
+  if (!drag || drag.id !== e.pointerId) return
+  const d = drag
+  drag = null
+  if (Math.abs(d.x1 - d.x0) > 4) {
+    const a = Tof(Math.min(d.x0, d.x1)),
+      z = Tof(Math.max(d.x0, d.x1))
+    if (z - a >= props.fight.S) emit('range', [a, z])
+  } else if (d.touch) hover = hover === pointAt(d.x0) ? null : pointAt(d.x0)
+  schedule()
+}
+function cancel() {
+  drag = null
+  schedule()
+}
+function leave(e: PointerEvent) {
+  if (e.pointerType !== 'mouse') return
+  hover = null
+  schedule()
+}
+
+watch(() => [props.fight, props.who, props.compare, props.range, props.best, lines.value, units.value], schedule)
+</script>
+
+<template>
+  <div relative min-h-0>
+    <!-- Vertical swipes still scroll the page; sideways ones pick a span. -->
+    <canvas
+      ref="canvas"
+      absolute inset-0 size-full block touch-pan-y cursor-crosshair
+      @pointerdown="down"
+      @pointermove="move"
+      @pointerup="up"
+      @pointercancel="cancel"
+      @pointerleave="leave"
+      @dblclick="emit('range', null)"
+    ></canvas>
+    <ChartTip v-if="tip" :tip="tip" :width="width" />
+  </div>
+</template>

@@ -1,0 +1,61 @@
+<script setup lang="ts">
+// Links (and QR codes) for opening the meter on another device, one per network address of this PC.
+import { useClipboard } from '@vueuse/core'
+import { ref, shallowRef } from 'vue'
+import Modal from '@/components/ui/Modal.vue'
+import { api } from '@/lib/backend'
+import type { WebAccess } from '@/types'
+
+const open = ref(false)
+const access = shallowRef<WebAccess | null>(null)
+const shown = ref(0)
+const { copy, copied } = useClipboard({ legacy: false })
+
+async function show() {
+  access.value = await api.webAccess().catch((e) => ({ running: false, error: String(e), urls: [] }))
+  shown.value = 0
+  open.value = true
+}
+defineExpose({ open: show })
+
+const host = (url: string) => new URL(url).hostname
+</script>
+
+<template>
+  <Modal v-model:open="open" title="用手機開啟" description="掃描 QR code 或複製網址，在手機上開啟。">
+    <p v-if="access?.error" text-bad>{{ access.error }}</p>
+    <p v-else-if="!access?.urls.length" text-muted>找不到這台電腦的網路位址。</p>
+    <template v-else>
+      <!-- Little room (by the dialog's own width): the networks go under the code. -->
+      <div flex flex-col items-center gap-3 :class="{ '@md:(flex-row items-start)': access.urls.length > 1 }">
+        <!-- SVG made by the app itself. -->
+        <div shrink-0 class="*:(block size-44 rounded-lg)" v-html="access.urls[shown]!.qr"></div>
+        <div v-if="access.urls.length > 1" role="radiogroup" aria-label="網路" flex flex-col gap-1 min-w-0 w-full class="@md:flex-1">
+          <button
+            v-for="(u, i) in access.urls"
+            :key="u.url"
+            type="button"
+            role="radio"
+            :aria-checked="i === shown"
+            relative flex flex-col items-start gap-px px-3 py-2 rounded-lg text-left text-muted border border-transparent cursor-pointer
+            class="hover:(bg-raised text-text) aria-checked:(bg-raised text-text border-line) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-xs) aria-checked:before:bg-accent"
+            @click="shown = i"
+          >
+            <span text-sm max-w-full truncate>{{ u.name }}</span>
+            <span text-xs font-mono text-muted>{{ host(u.url) }}</span>
+          </button>
+        </div>
+      </div>
+      <div flex gap-2 items-center>
+        <code flex-1 font-mono text-xs wrap-anywhere select-text>{{ access.urls[shown]!.url }}</code>
+        <button type="button" class="btn" @click="copy(access.urls[shown]!.url)">{{ copied ? '已複製' : '複製' }}</button>
+      </div>
+      <small text-xs text-muted>
+        手機要和這台電腦在同一個網路（或同一個 Tailscale 網路）。網址含存取密鑰，請勿外流；要作廢舊連結，到設定重新產生密鑰。
+      </small>
+    </template>
+    <template #actions>
+      <button type="button" class="btn-primary" @click="open = false">關閉</button>
+    </template>
+  </Modal>
+</template>

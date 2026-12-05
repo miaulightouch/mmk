@@ -1,0 +1,14 @@
+/target
+/captures
+/notes
+*.pcap
+*.pcapng
+/src-tauri/.cargo/
+/src-tauri/gen/
+/node_modules
+/src/dev/*.jsonl
+/dist
+
+/.cargo/
+/src/dev/names.json
+/src/dev/icons/
