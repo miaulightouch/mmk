@@ -47,6 +47,15 @@ export function dur(s: number) {
 
 export const pct = (x: number) => (x * 100).toFixed(1) + '%'
 
+/**
+ * How many are in a ranking: `shown` rows, of the `listed` the view sent, of `total` on our side. When the view
+ * left some out (only the top ones are sent) and the rows are all of those sent, both counts are told.
+ */
+export function rankCount(shown: number, listed: number, total: number): string {
+  if (!shown) return ''
+  return total > listed && shown === listed ? `${total} 名・列出前 ${listed}` : `${shown} 名`
+}
+
 /** Date and 24-hour time, e.g. 2026/12/04 21:57. */
 export const when = (unix: number) => {
   const d = new Date(unix * 1000)

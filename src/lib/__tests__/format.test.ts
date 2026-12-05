@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { compact, dur, fmt, pct, rate, units } from '@/lib/format'
+import { compact, dur, fmt, pct, rankCount, rate, units } from '@/lib/format'
 
 afterEach(() => {
   units.value = 'cjk'
@@ -38,5 +38,20 @@ describe('format', () => {
     expect(dur(125.4)).toBe('2:05')
     expect(dur(-3)).toBe('0:00')
     expect(pct(0.1234)).toBe('12.3%')
+  })
+})
+
+describe('rankCount', () => {
+  it('tells how many when all are listed', () => {
+    expect(rankCount(3, 3, 3)).toBe('3 名')
+    expect(rankCount(0, 0, 0)).toBe('')
+  })
+
+  it('tells both when only the top ones are listed', () => {
+    expect(rankCount(32, 32, 37)).toBe('37 名・列出前 32')
+  })
+
+  it('tells the rows shown when some of those listed are left out (pets hidden)', () => {
+    expect(rankCount(21, 32, 37)).toBe('21 名')
   })
 })
