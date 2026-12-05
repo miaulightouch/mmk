@@ -1,5 +1,9 @@
 name: CI
 
+# A pull request runs what its changes can affect: the UI checks for UI files, the Rust tests (Windows) for
+# src-tauri, and the e2e specs whose pages are built from a changed module (tools/affected-e2e.mjs), plus the e2e
+# smoke test every time. A push to main runs everything. `ci-ok` is the one required check.
+
 on:
   push:
     branches: [main]
@@ -14,7 +18,98 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.scope.outputs.ui }}
+      rust: ${{ steps.scope.outputs.rust }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            { echo ui=true; echo rust=true; echo e2e=all; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="origin/${{ github.base_ref }}"
+          files=$(git diff --name-only "$base...HEAD")
+          echo "$files"
+          # Rust, and what is made from it or checked against it (src/types.ts).
+          if grep -qE '^(src-tauri/|src/types\.ts$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          # Anything else that is not only words.
+          if grep -vE '^src-tauri/|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
+          e2e=$(node tools/affected-e2e.mjs "$base" | tr '\n' ' ')
+          echo "e2e specs: ${e2e:-none (smoke only)}"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run type-check
+      # All of them: the whole unit suite takes about a second.
+      - run: npm run test:ui
+      # Also the frontend the Rust app embeds (tauri.conf.json frontendDist).
+      - run: npm run build-only
+
+  e2e:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: pw
+        shell: bash
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      # The fonts: CJK text, and the monospace fonts the number columns are tried in (e2e/lib.ts FONTS).
+      - run: |
+          npx playwright install --with-deps chromium webkit
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-dejavu-core fonts-liberation fonts-freefont-ttf
+      - name: Smoke
+        run: npx playwright test --grep @smoke
+      # Also after a failed smoke test, so one run shows everything that fails.
+      - name: Affected specs
+        if: ${{ !cancelled() && needs.changes.outputs.e2e != '' }}
+        shell: bash
+        run: |
+          specs="${{ needs.changes.outputs.e2e }}"
+          if [ "$(echo $specs)" = all ]; then npx playwright test; else npx playwright test $specs; fi
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     # The app is Windows only (capture driver, process stats).
     runs-on: windows-latest
     env:
@@ -22,17 +117,13 @@ jobs:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run type-check
-      - run: npm run test:ui
-      # Also the frontend the Rust app embeds (tauri.conf.json frontendDist).
+      # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
       - run: npm run build-only
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -52,3 +143,13 @@ jobs:
         working-directory: src-tauri
       # src/types.ts is made from the Rust types.
       - run: npm run types:check
+
+  # The required check: every job above passed or had nothing to do.
+  ci-ok:
+    needs: [changes, ui, e2e, rust]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false ]
