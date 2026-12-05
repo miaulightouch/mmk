@@ -360,11 +360,14 @@ pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str) {
         let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
             Ok(l) => l,
             Err(err) => {
+                crate::log::warn(format_args!("web: port {port} not available: {err}"));
                 *e.lock() = Some(format!("無法使用連接埠 {port}：{err}"));
                 return;
             }
         };
+        crate::log::info(format_args!("web: listening on port {port}"));
         if let Err(err) = axum::serve(listener, router(a)).await {
+            crate::log::warn(format_args!("web: stopped: {err}"));
             *e.lock() = Some(err.to_string());
         }
     });
