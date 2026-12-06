@@ -36,10 +36,9 @@ onMounted(async () => {
   <WebAccessDialog ref="web" />
   <HistoryDialog ref="history" />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
-  <Modal v-model:open="askAwake" title="保持螢幕常亮？" description="看計量時讓手機螢幕不會自動關閉。">
-    <p text-sm text-muted>看計量時讓手機螢幕不會自動關閉。</p>
+  <Modal v-model:open="askAwake" title="恢復螢幕常亮" description="按「確定」保持螢幕不休眠">
+    <p text-sm text-muted>按「確定」保持螢幕不休眠</p>
     <template #actions>
-      <button type="button" class="btn" @click="askAwake = false">不用</button>
       <button type="button" class="btn" border-accent @click="wake()">確定</button>
     </template>
   </Modal>
