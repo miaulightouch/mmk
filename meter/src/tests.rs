@@ -55,7 +55,7 @@ fn skill_uses_just_before_belong_to_the_fight_they_open() {
 #[test]
 fn hits_on_a_broken_target_are_one_break() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[hit(1, 0.0, 1, 9, 5, 1, 0), hit(2, 1.0, 1, 9, 5, 1, 4), hit(3, 2.0, 1, 9, 5, 1, 4), hit(4, 9.0, 1, 9, 5, 1, 8)]);
+    run(&mut f, &[hit(1, 0.0, 1, 9, 5, 1, 0), hit(2, 1.0, 1, 9, 5, 1, 2), hit(3, 2.0, 1, 9, 5, 1, 2), hit(4, 9.0, 1, 9, 5, 1, 4)]);
     assert_eq!(f.current.breaks, [(1.0, 9), (9.0, 9)]);
 }
 
