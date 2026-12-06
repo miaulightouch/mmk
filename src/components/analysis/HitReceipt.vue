@@ -14,6 +14,8 @@ const open = ref(true)
 const rest = computed(() => props.calc.rest)
 /** Within the game's own roll: the receipt adds up. */
 const fits = computed(() => rest.value >= 0.94 && rest.value <= 1.06)
+/** An effect's name; one the game gives none (a skill's season module) by what it is. */
+const sourceName = (kind: string, key: number) => (!key ? '—' : names.names.buffs[key] || (kind === 'skillBonus' ? '技能模組' : names.buffName(key)))
 const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
 </script>
 
@@ -37,11 +39,12 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
           <b text-strong>{{ times(s.factor) }}</b>
           <span v-if="s.inferred" font-sans text-xs rounded px-1 bg-raised text-muted>推論</span>
           <span v-if="STEP_NOTE[s.kind] && s.sources.length > 1" font-sans text-xs text-muted>{{ STEP_NOTE[s.kind] }}</span>
+          <span v-if="s.kind === 'defence' && calc.defence !== null" font-sans text-xs text-muted>目標防禦力 {{ fmt(calc.defence) }}</span>
         </p>
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
             <span shrink-0 :class="x.value < 0 ? 'text-bad' : 'text-good'">{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
-            <span font-sans min-w-0 truncate text-text>{{ x.key ? names.buffName(x.key) : '—' }}</span>
+            <span font-sans min-w-0 truncate text-text>{{ sourceName(s.kind, x.key) }}</span>
             <span v-if="x.stacks > 1" shrink-0 text-muted>{{ x.stacks }} 層</span>
             <span v-if="x.skill !== null" font-sans shrink-0 text-muted truncate>← {{ names.skillName(x.skill) }}</span>
             <span v-if="x.onTarget" font-sans shrink-0 text-muted>（目標身上）</span>
@@ -56,7 +59,8 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
         <span w-24 shrink-0 font-sans text-text>目標係數</span>
         <b text-strong>{{ times(calc.target) }}</b>
         <span font-sans text-xs rounded px-1 bg-raised text-muted>推論</span>
-        <span font-sans text-xs text-muted>同場打{{ target }}的其他擊推出（防禦等，表格未解）</span>
+        <span v-if="calc.defence !== null" font-sans text-xs text-muted>同場各擊共用：防禦之外還沒解出的部分</span>
+        <span v-else font-sans text-xs text-muted>同場打{{ target }}的其他擊推出（防禦等，表格未解）</span>
       </li>
       <li flex flex-wrap items-baseline gap-x-2>
         <span w-24 shrink-0 font-sans text-text>隨機與誤差</span>
