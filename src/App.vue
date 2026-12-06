@@ -6,6 +6,8 @@ import SideNav from '@/components/SideNav.vue'
 import TopBar from '@/components/TopBar.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import WebAccessDialog from '@/components/WebAccessDialog.vue'
+import Modal from '@/components/ui/Modal.vue'
+import { askAwake, wake } from '@/lib/awake'
 import { inTauri } from '@/lib/backend'
 import { connect } from '@/lib/events'
 import { useAppStore } from '@/stores/app'
@@ -37,4 +39,11 @@ onMounted(async () => {
   <StatusBar />
   <WebAccessDialog ref="web" />
   <HistoryDialog ref="history" />
+  <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
+  <Modal v-model:open="askAwake" title="恢復螢幕常亮" description="按「確定」保持螢幕不休眠">
+    <p text-sm text-muted>按「確定」保持螢幕不休眠</p>
+    <template #actions>
+      <button type="button" class="btn" border-accent @click="wake()">確定</button>
+    </template>
+  </Modal>
 </template>
