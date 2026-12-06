@@ -58,6 +58,37 @@ impl Roster {
         }
     }
 
+    /// Everything known about entity `id`, as `learn` takes it.
+    pub(crate) fn actor(&self, t: f64, id: u64) -> v1::Actor {
+        let pet = self.pets.get(&id);
+        let kind = if self.self_ids.contains(&id) {
+            ActorKind::Self_
+        } else if pet.is_some() {
+            ActorKind::Pet
+        } else if self.companions.contains_key(&id) {
+            ActorKind::Companion
+        } else if self.npc_kinds.contains_key(&id) {
+            ActorKind::Npc
+        } else if self.names.contains_key(&id) {
+            ActorKind::Player
+        } else {
+            ActorKind::Unspecified
+        };
+        v1::Actor {
+            t,
+            id,
+            kind: kind as i32,
+            name: self.names.get(&id).cloned(),
+            job: self.jobs.get(&id).copied(),
+            npc: self.npc_kinds.get(&id).copied(),
+            companion: self.companions.get(&id).copied(),
+            pet: pet.map(|p| p.1),
+            owner: pet.map(|p| p.0),
+            attack: self.attack.get(&id).copied(),
+            defence: self.defence.get(&id).copied(),
+        }
+    }
+
     /// Entity `old` goes on as `new` (the decoder tells what `new` is right after): pets it owned are `new`'s.
     pub(crate) fn rename(&mut self, old: u64, new: u64) {
         for p in self.pets.values_mut() {

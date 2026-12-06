@@ -157,3 +157,106 @@ fn timelines_are_per_tick_from_the_first_hit() {
     assert_eq!(a.skills[&5].slots, [(0, 10, 1, 1), (2, 20, 1, 0)]);
     assert_eq!((a.crits, a.max_hit, a.targets[&9]), (1, 20, 31));
 }
+
+mod records {
+    use super::*;
+    use crate::record::{self, Out};
+
+    /// A session with what records have to carry: who is who learned before the fight, skill uses just before
+    /// it, grades, a skill named later, an id change, someone learned mid-fight, effects, a pause and a zone.
+    fn session() -> Vec<v1::Event> {
+        let cast = |t, src, skill| ev(Kind::Cast(v1::Cast { t, src, skill }));
+        let effect = |t, entity| ev(Kind::Effect(v1::Effect { t, entity, instance: 1, key: 5, stacks: 1, caster: 1 }));
+        vec![
+            zone(0.0, 7),
+            ev(Kind::Actor(v1::Actor { job: Some(3), attack: Some(900), ..actor(1, ActorKind::Self_, Some("me")) })),
+            ev(Kind::Actor(v1::Actor { npc: Some(100), defence: Some(50), ..actor(9, ActorKind::Npc, None) })),
+            ev(Kind::Actor(v1::Actor { npc: Some(101), ..actor(8, ActorKind::Npc, None) })),
+            ev(Kind::Actor(v1::Actor { pet: Some(30), owner: Some(1), ..actor(4, ActorKind::Pet, None) })),
+            ev(Kind::SkillGrades(v1::SkillGrades { grades: [(5, 20)].into() })),
+            cast(0.5, 1, 1),
+            cast(2.0, 1, 2),
+            hit(1, 3.0, 1, 9, 2, 50, 1),
+            effect(3.1, 9),
+            effect(3.1, 8),
+            hit(2, 3.2, 4, 9, 0, 10, 4),
+            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
+            ev(Kind::Actor(v1::Actor { name: Some("you".into()), job: Some(4), ..actor(2, ActorKind::Player, None) })),
+            hit(3, 4.0, 2, 9, 7, 30, 0),
+            ev(Kind::IdChanged(v1::IdChanged { t: 4.5, old: 9, new: 10 })),
+            ev(Kind::Actor(v1::Actor { npc: Some(100), defence: Some(50), ..actor(10, ActorKind::Npc, None) })),
+            hit(4, 5.0, 1, 10, 2, 70, 8),
+            cast(30.0, 1, 3),
+            hit(5, 31.0, 1, 10, 3, 5, 0),
+            zone(40.0, 8),
+            hit(6, 41.0, 1, 3, 3, 1, 0),
+        ]
+    }
+
+    fn same(a: &Fight, b: &Fight, ra: &Roster, rb: &Roster) {
+        assert_eq!((a.id, a.zone, a.start, a.last), (b.id, b.zone, b.start, b.last));
+        assert_eq!(a.actors, b.actors);
+        assert_eq!((&a.breaks, &a.casts, &a.hits), (&b.breaks, &b.casts, &b.hits));
+        // Those taking part are known alike (the snapshot keeps only them).
+        for id in a.actors.keys().chain(a.actors.values().flat_map(|x| x.targets.keys())) {
+            assert_eq!(ra.actor(0.0, *id), rb.actor(0.0, *id), "actor {id}");
+        }
+        assert_eq!((&ra.self_ids, &ra.grades), (&rb.self_ids, &rb.grades));
+    }
+
+    #[test]
+    fn records_give_their_fights_again() {
+        let mut live = Fights::new(20.0);
+        live.keep_hits();
+        live.set_recording(true);
+        run(&mut live, &session());
+        let mut files: Vec<(u32, f64, Vec<u8>, Vec<u8>, bool)> = vec![];
+        for o in live.take_records() {
+            match o {
+                Out::Open { id, start, snapshot } => files.push((id, start, snapshot, vec![], false)),
+                Out::Events { id, bytes, .. } => files.iter_mut().find(|f| f.0 == id).unwrap().3.extend(bytes),
+                Out::Close { id } => files.iter_mut().find(|f| f.0 == id).unwrap().4 = true,
+            }
+        }
+        assert_eq!(files.iter().map(|f| (f.0, f.1, f.4)).collect::<Vec<_>>(), [(1, 3.0, true), (2, 31.0, true), (3, 41.0, false)]);
+        let fights: Vec<&Fight> = live.all().collect();
+        for (f, (id, _, snap, events, _)) in fights.iter().zip(&files) {
+            let snap = record::trim(snap, events).unwrap();
+            let r = record::replay(&snap, events, *id, 20.0).unwrap();
+            same(&r.current, f, &r.roster, live.roster_of(f));
+        }
+        // The second fight's skill use came before its first hit, after the first had gone idle.
+        assert_eq!(fights[1].casts[&1], [(30.0, 3)]);
+        // Effects on those not in the fight are left out; the trimmed snapshot keeps only who took part.
+        let evs = record::decode(&files[0].3).unwrap();
+        assert_eq!(evs.iter().filter(|e| matches!(e.kind, Some(Kind::Effect(_)))).count(), 1);
+        let snap = record::decode(&record::trim(&files[0].2, &files[0].3).unwrap()).unwrap();
+        let ids: Vec<u64> = snap.iter().filter_map(|e| if let Some(Kind::Actor(a)) = &e.kind { Some(a.id) } else { None }).collect();
+        assert_eq!(ids, [1, 4, 9]);
+    }
+
+    #[test]
+    fn names_can_be_taken_out_and_ours_given_later() {
+        let mut live = Fights::new(20.0);
+        live.set_recording(true);
+        run(
+            &mut live,
+            &[
+                ev(Kind::Actor(actor(1, ActorKind::Self_, None))),
+                ev(Kind::Actor(v1::Actor { job: Some(4), ..actor(2, ActorKind::Player, Some("friend")) })),
+                ev(Kind::Actor(v1::Actor { job: Some(5), ..actor(3, ActorKind::Player, Some("stranger")) })),
+                hit(1, 0.0, 1, 9, 5, 1, 0),
+                hit(2, 0.1, 2, 9, 5, 1, 0),
+                hit(3, 0.2, 3, 9, 5, 1, 0),
+            ],
+        );
+        let Out::Open { snapshot, .. } = &live.take_records()[0] else { panic!() };
+        let (snap, _) = record::anonymize(snapshot, &[], |job| format!("job {}", job.unwrap_or(0)), |n| n == "friend").unwrap();
+        let named =
+            |b: &[u8]| -> Vec<(u64, Option<String>)> { record::decode(b).unwrap().into_iter().filter_map(|e| if let Some(Kind::Actor(a)) = e.kind { Some((a.id, a.name)) } else { None }).collect() };
+        assert_eq!(named(&snap), [(1, None), (2, Some("friend".into())), (3, Some("job 5".into()))]);
+        let (snap, _) = record::name_self(&snap, &[], "me", Some(3)).unwrap().unwrap();
+        assert_eq!(named(&snap)[0], (1, Some("me".into())));
+        assert!(record::name_self(&snap, &[], "me", Some(3)).unwrap().is_none(), "named already");
+    }
+}
