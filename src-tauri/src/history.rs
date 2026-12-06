@@ -928,7 +928,8 @@ mod tests {
         h.wait();
         let live_id = enc.current.id;
         let path = h.path(1).unwrap();
-        assert_eq!(record::decode(&playable(&path).unwrap().events).unwrap().len(), 7);
+        // Its hits, the skill use and the hit on us; the hit points told say nothing of their own.
+        assert_eq!(record::decode(&playable(&path).unwrap().events).unwrap().len(), 5);
         let r = crate::replay::Replays::default();
         let total = |at: f64| r.view(1, &path, at, 1.0, view::TIMELINE_ACTORS).unwrap();
         let f = total(0.0);
