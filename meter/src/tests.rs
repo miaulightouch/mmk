@@ -254,7 +254,14 @@ mod records {
         let (snap, _) = record::anonymize(snapshot, &[], |job| format!("job {}", job.unwrap_or(0)), |n| n == "friend").unwrap();
         let named =
             |b: &[u8]| -> Vec<(u64, Option<String>)> { record::decode(b).unwrap().into_iter().filter_map(|e| if let Some(Kind::Actor(a)) = e.kind { Some((a.id, a.name)) } else { None }).collect() };
-        assert_eq!(named(&snap), [(1, None), (2, Some("friend".into())), (3, Some("job 5".into()))]);
+        assert_eq!(named(&snap), [(1, None), (2, Some("friend".into())), (3, Some("job 51".into()))]);
+        // One player told of again keeps the name given; another of the same job is numbered on.
+        let more = record::encode(&[
+            ev(Kind::Actor(v1::Actor { job: Some(5), ..actor(3, ActorKind::Player, Some("stranger")) })),
+            ev(Kind::Actor(v1::Actor { job: Some(5), ..actor(4, ActorKind::Player, Some("other")) })),
+        ]);
+        let (_, evs) = record::anonymize(snapshot, &more, |job| format!("job {}", job.unwrap_or(0)), |n| n == "friend").unwrap();
+        assert_eq!(named(&evs), [(3, Some("job 51".into())), (4, Some("job 52".into()))]);
         let (snap, _) = record::name_self(&snap, &[], "me", Some(3)).unwrap().unwrap();
         assert_eq!(named(&snap)[0], (1, Some("me".into())));
         assert!(record::name_self(&snap, &[], "me", Some(3)).unwrap().is_none(), "named already");

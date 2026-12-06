@@ -9,7 +9,7 @@
 use crate::{Fights, LEAD_IN};
 use mmk_proto::Message;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Version of the encoding of snapshots and events (1 was the decoder's own records).
 pub const CODEC_VERSION: u16 = 2;
@@ -215,9 +215,18 @@ pub fn name_self(snapshot: &[u8], events: &[u8], name: &str, job: Option<u32>) -
 
 /// Other players' names taken out: each one not to `keep` becomes `label(job)`. Our own stay.
 pub fn anonymize(snapshot: &[u8], events: &[u8], label: impl Fn(Option<u32>) -> String, keep: impl Fn(&str) -> bool) -> Result<(Vec<u8>, Vec<u8>), String> {
+    // Each player keeps one name throughout, numbered among those with the same label.
+    let mut given: HashMap<u64, String> = HashMap::new();
+    let mut counts: HashMap<String, u32> = HashMap::new();
     let mut f = |a: &mut v1::Actor| match &a.name {
         Some(n) if a.kind != ActorKind::Self_ as i32 && !keep(n) => {
-            a.name = Some(label(a.job));
+            let name = given.entry(a.id).or_insert_with(|| {
+                let l = label(a.job);
+                let n = counts.entry(l.clone()).or_insert(0);
+                *n += 1;
+                format!("{l}{n}")
+            });
+            a.name = Some(name.clone());
             true
         }
         _ => false,
