@@ -114,7 +114,7 @@ const BOX = 'size-5 shrink-0 grid place-items-center rounded border border-line-
         </CheckboxRoot>
         全選（{{ picked.size }} / {{ saved.length }}）
       </label>
-      <ul grid max-h-96 overflow-auto rounded-lg border border-line divide-y divide-line>
+      <ul grid max-h-96 min-h-24 overflow-auto rounded-lg border border-line divide-y divide-line>
         <!-- No fight going on: following the live one waits for the next. -->
         <li v-if="!meter.current" flex items-center gap-3 px-2 py-1.5 class="hover:bg-white/5" :class="{ 'bg-white/8': meter.viewingId === null }">
           <button type="button" flex-1 min-w-0 text-left cursor-pointer @click="view()">
