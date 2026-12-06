@@ -19,14 +19,21 @@ export const usePrefsStore = defineStore('prefs', () => {
   const storedUnits = usePersisted<string>('mmk.units', 'cjk')
   units.value = storedUnits.value === 'en' ? 'en' : 'cjk'
 
+  /** Fight analysis: pets in their owner's row; rows under 1% left out of a long list. */
+  const foldPets = usePersisted('mmk.foldPets', true)
+  const hideSmall = usePersisted('mmk.hideSmall', true)
+
   /** This device only: summary cards for our own character instead of our whole side. */
   const personal = usePersisted('mmk.personalCards', false)
 
-  const prefs = (): Prefs => ({ showPets: showPets.value, smoothSecs: smoothSecs.value, units: units.value, selfNames: selfNames.value })
+  const prefs = (): Prefs => ({ showPets: showPets.value, smoothSecs: smoothSecs.value, units: units.value, selfNames: selfNames.value, foldPets: foldPets.value, hideSmall: hideSmall.value })
   function applyPrefs(p: Prefs) {
     showPets.value = p.showPets
     smoothSecs.value = Math.max(1, p.smoothSecs || 1)
     selfNames.value = p.selfNames
+    // Absent from what an older app kept.
+    foldPets.value = p.foldPets ?? true
+    hideSmall.value = p.hideSmall ?? true
     units.value = p.units === 'en' ? 'en' : 'cjk'
     storedUnits.value = units.value
   }
@@ -45,5 +52,5 @@ export const usePrefsStore = defineStore('prefs', () => {
     void setPrefs({ selfNames: [...s].slice(-MAX_SELF) })
   }
 
-  return { showPets, smoothSecs, selfNames, units, personal, prefs, applyPrefs, setPrefs, toggleSelf }
+  return { showPets, smoothSecs, selfNames, foldPets, hideSmall, units, personal, prefs, applyPrefs, setPrefs, toggleSelf }
 })

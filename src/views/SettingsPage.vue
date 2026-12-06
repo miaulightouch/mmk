@@ -74,7 +74,7 @@ const msg = ref(HINT)
 const error = ref('')
 
 /** The app's settings, and this device's display preferences. */
-type Form = Config & { showPets: boolean; smoothSecs: number; units: Units }
+type Form = Config & { showPets: boolean; smoothSecs: number; units: Units; foldPets: boolean; hideSmall: boolean }
 const form = ref<Form | null>(null)
 
 function fill(c: Config) {
@@ -86,6 +86,8 @@ function fill(c: Config) {
     showPets: prefs.showPets,
     smoothSecs: prefs.smoothSecs,
     units: prefs.units,
+    foldPets: prefs.foldPets,
+    hideSmall: prefs.hideSmall,
   }
 }
 // Opened straight from a link, the settings may come a moment later.
@@ -119,12 +121,12 @@ async function save() {
   const f = form.value
   const c = app.config
   if (!f || !c) return
-  const { showPets, smoothSecs, units, ...cfg } = f
+  const { showPets, smoothSecs, units, foldPets, hideSmall, ...cfg } = f
   const chartActors = Math.min(32, atLeast1(cfg.chartActors, c.chartActors))
   const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
   error.value = ''
   try {
-    await prefs.setPrefs({ showPets, smoothSecs, units })
+    await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall })
     await app.saveConfig({
       ...cfg,
       device: cfg.device || null,
@@ -296,6 +298,12 @@ onMounted(async () => {
                 </SettingRow>
                 <SettingRow title="DPS 圖畫幾名" hint="即時 DPS 圖只畫輸出前幾名，其餘不畫；戰鬥分析的全體圖把其餘合成一層「其他」。自己一定會畫。">
                   <NumberField v-model="form.chartActors" unit="名" :min="1" :max="32" label="DPS 圖畫幾名" />
+                </SettingRow>
+                <SettingRow title="召喚物併入主人" hint="戰鬥分析的名單把寵物與同伴算進主人那一列。" toggle>
+                  <Toggle v-model="form.foldPets" />
+                </SettingRow>
+                <SettingRow title="隱藏 &lt;1%" hint="戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。" toggle>
+                  <Toggle v-model="form.hideSmall" />
                 </SettingRow>
                 <SettingRow title="曲線平滑" hint="取最近幾秒的平均。">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" label="曲線平滑" w-40 />

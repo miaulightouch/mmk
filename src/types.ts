@@ -490,6 +490,14 @@ export type Prefs = {
    * Characters marked as our own by hand.
    */
   selfNames: Array<string>
+  /**
+   * Fight analysis: pets and companions counted in their owner's row.
+   */
+  foldPets: boolean
+  /**
+   * Fight analysis: in a list of over a dozen, rows under 1% are left out until asked for.
+   */
+  hideSmall: boolean
 }
 
 export type LimitBy = 'days' | 'count'

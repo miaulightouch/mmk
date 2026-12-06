@@ -9,14 +9,14 @@ import Icon from '@/components/Icon.vue'
 import ActorBar, { RANK_TD, RANK_TH } from '@/components/meter/ActorBar.vue'
 import { useColumnWidths } from '@/lib/columns'
 import Select from '@/components/ui/Select.vue'
-import Toggle from '@/components/ui/Toggle.vue'
 import { TEAM_LINES, total, type Fight, type Span, type Who } from '@/lib/analysis'
 import { compact, fmt, pct } from '@/lib/format'
 import { useNamesStore } from '@/stores/names'
+import { usePrefsStore } from '@/stores/prefs'
 
 const props = defineProps<{
   fight: Fight
-  /** The fight's actors as listed: with pets in their owners when `fold`. */
+  /** The fight's actors as listed: with pets in their owners when 設定 folds them. */
   list: Who[]
   /** Who our whole side is, e.g. "19 人＋11 召喚物". */
   side: string
@@ -27,7 +27,6 @@ const props = defineProps<{
 const focus = defineModel<number | null>('focus', { required: true })
 const compare = defineModel<number[]>('compare', { required: true })
 /** Pets in their owners' rows. */
-const fold = defineModel<boolean>('fold', { required: true })
 /** A name tapped (after `focus` is set). */
 const emit = defineEmits<{ pick: [] }>()
 function choose(id: number | null) {
@@ -50,7 +49,9 @@ const KINDS: [Kind, string][] = [
 const job = ref('')
 /** Below this share a row is left out unless asked for. */
 const SMALL = 0.01
-const hideSmall = ref(props.fight.actors.length > 12)
+/** In a long list, as 設定 › 顯示 says; the button under the list shows them. */
+const prefs = usePrefsStore()
+const hideSmall = ref(prefs.hideSmall && props.fight.actors.length > 12)
 /** Owners whose pets are shown under them. */
 const open = ref(new Set<number>())
 
@@ -184,8 +185,6 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
             {{ label }}<span ml-1 opacity-60 font-mono>{{ counts[k] }}</span>
           </button>
         </div>
-        <label flex items-center gap-1.5 whitespace-nowrap text-muted cursor-pointer><Toggle v-model="fold" />召喚物併入主人</label>
-        <label flex items-center gap-1.5 whitespace-nowrap text-muted cursor-pointer><Toggle v-model="hideSmall" />隱藏 &lt;1%</label>
       </div>
     </div>
     <table ref="table" w-full table-fixed text-xs class="border-separate border-spacing-0">
