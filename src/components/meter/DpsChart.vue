@@ -7,8 +7,6 @@
 // ticks in the actor's color on one lane above the plot; hovering the lane lists the uses under the
 // pointer, one line per actor and skill. Targets broken are marked by a vertical line.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import Icon from '@/components/Icon.vue'
 import ChartTip from '@/components/chart/ChartTip.vue'
 import { drawBreaks, drawLane, drawTicks, drawXLabels, drawYGrid, tickWidth } from '@/lib/chart/axes'
 import { useCanvas } from '@/lib/chart/canvas'
@@ -32,7 +30,6 @@ const meter = useMeterStore()
 const names = useNamesStore()
 const prefs = usePrefsStore()
 const cv = useChartViewStore()
-const router = useRouter()
 const canvas = useTemplateRef('canvas')
 
 const lines = computed(() => {
@@ -224,10 +221,6 @@ onBeforeUnmount(() => {
     <div class="card-head" justify-start>
       <h2 class="card-title">DPS</h2>
       <span v-if="movable" class="hint">點兩下還原</span>
-      <span flex-1></span>
-      <button type="button" class="btn-ghost pointer-coarse:(min-w-8 min-h-8)" px-1 py-0.5 title="戰鬥分析" aria-label="戰鬥分析" @click="router.push({ name: 'analysis' })">
-        <Icon name="expand" :size="14" />
-      </button>
     </div>
     <!-- The pointer is handled in src/lib/chart/gestures.ts. -->
     <div flex-1 relative min-h-0>
