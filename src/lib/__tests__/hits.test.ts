@@ -3,7 +3,7 @@ import { biggest, chainBefore, conversionMap, conversionsOf, effectsAt, stacksAt
 import type { HitLog, HitView } from '@/types'
 
 let seq = 0
-const hit = (t: number, amount: number, skill = 1): HitView => ({ t, seq: (seq += 10), src: 1, dst: 9, skill, amount, crit: false })
+const hit = (t: number, amount: number, skill = 1): HitView => ({ t, seq: (seq += 10), src: 1, dst: 9, skill, amount, crit: false, tags: [], absorbed: 0, calc: null })
 const early = [hit(1, 10), hit(6, 20), hit(9.5, 30)]
 // At 10 s: the stacks reach 25 just before it (seq 35), and it sets them off (the span ends at seq 41).
 const big = { ...hit(10, 900, 7), seq: 40 }
@@ -48,7 +48,7 @@ describe('hit causes', () => {
 
 describe('stacks used up', () => {
   // Hits on target 9 (seq): each raises the stacks just after it; the big one at 20 s finds them dropped by 25.
-  const h = (seq: number, t: number, skill: number, amount = 10): HitView => ({ t, seq, src: 1, dst: 9, skill, amount, crit: false })
+  const h = (seq: number, t: number, skill: number, amount = 10): HitView => ({ t, seq, src: 1, dst: 9, skill, amount, crit: false, tags: [], absorbed: 0, calc: null })
   const a = h(10, 1, 1),
     b = h(20, 2, 2),
     c = h(30, 3, 1),

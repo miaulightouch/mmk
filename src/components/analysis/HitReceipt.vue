@@ -4,10 +4,10 @@
 // target's own factor and what is left (the game rolls ±5%). Lines worked out from the data only are marked 推論.
 import { computed, ref } from 'vue'
 import { compact, fmt } from '@/lib/format'
-import { STEP_NAME, pct, times, type HitCalc } from '@/lib/hitCalc'
+import { STEP_NAME, STEP_NOTE, multiplies, pct, times, type HitCalc } from '@/lib/hitCalc'
 import { useNamesStore } from '@/stores/names'
 
-const props = defineProps<{ calc: HitCalc; amount: number; target: string }>()
+const props = defineProps<{ calc: HitCalc; amount: number; /** Taken by a shield instead (the receipt adds up to both). */ absorbed: number; target: string }>()
 const names = useNamesStore()
 /** Each line's sources listed, or only the line (a phone has little room). */
 const open = ref(true)
@@ -36,10 +36,11 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
           <span w-24 shrink-0 font-sans text-text>{{ STEP_NAME[s.kind] ?? s.kind }}</span>
           <b text-strong>{{ times(s.factor) }}</b>
           <span v-if="s.inferred" font-sans text-xs rounded px-1 bg-raised text-muted>推論</span>
+          <span v-if="STEP_NOTE[s.kind] && s.sources.length > 1" font-sans text-xs text-muted>{{ STEP_NOTE[s.kind] }}</span>
         </p>
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
-            <span text-good shrink-0>{{ pct(x.value) }}</span>
+            <span text-good shrink-0>{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
             <span font-sans min-w-0 truncate text-text>{{ x.key ? names.buffName(x.key) : '—' }}</span>
             <span v-if="x.stacks > 1" shrink-0 text-muted>{{ x.stacks }} 層</span>
             <span v-if="x.skill !== null" font-sans shrink-0 text-muted truncate>← {{ names.skillName(x.skill) }}</span>
@@ -62,9 +63,10 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
         <b :class="fits ? 'text-strong' : 'text-accent'">{{ times(rest) }}</b>
         <span font-sans text-xs text-muted>{{ fits ? '遊戲每擊隨機 ±5%' : '超出 ±5%：還有沒算到的加成' }}</span>
       </li>
-      <li flex items-baseline gap-x-2 border-t border-line pt-0.5>
+      <li flex flex-wrap items-baseline gap-x-2 border-t border-line pt-0.5>
         <span w-24 shrink-0 font-sans text-strong>實際</span>
-        <b text-strong text-sm>{{ fmt(amount) }}</b>
+        <b text-strong text-sm>{{ fmt(amount + absorbed) }}</b>
+        <span v-if="absorbed" font-sans text-xs text-muted>其中護盾吸收 {{ fmt(absorbed) }}，打到血量 {{ fmt(amount) }}</span>
       </li>
     </ol>
     <ul v-if="calc.missing.length" font-sans text-xs text-muted flex flex-col>

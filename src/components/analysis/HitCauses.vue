@@ -220,7 +220,7 @@ function show(h: HitView) {
         <span v-if="who !== picked.src" text-muted>（{{ nameOf(picked.src) }}）</span>
         <span text-muted>{{ skill ? '這個技能' : '整場' }}第 {{ rank }} 大</span>
       </p>
-      <HitReceipt v-if="calc" :calc="calc" :amount="picked.amount" :target="nameOf(picked.dst)" />
+      <HitReceipt v-if="calc" :calc="calc" :amount="picked.amount" :absorbed="picked.absorbed ?? 0" :target="nameOf(picked.dst)" />
       <p v-else-if="hasCalc" text-muted>這一擊算不出明細（缺技能係數或施放者屬性）</p>
       <!-- Stacks it used up, and the hits (green on the chart) that had put them on. -->
       <section v-for="c in used" :key="c.key" rounded-lg border border-good border-opacity-40 px-2 py-1.5 flex flex-col gap-1>
