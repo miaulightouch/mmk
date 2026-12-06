@@ -137,6 +137,11 @@ jobs:
       # Formatting (src-tauri/rustfmt.toml).
       - run: cargo fmt --all --check
         working-directory: src-tauri
+      # The lock pins the decoder to one commit (a lock written with a local copy patched in loses it).
+      - name: mmk-core is pinned
+        shell: bash
+        run: grep -A2 '^name = "mmk-core"$' Cargo.lock | grep -q '^source = "git+ssh://git@github.com/miaulightouch/mmk-core.git?branch=main#[0-9a-f]\{40\}"$'
+        working-directory: src-tauri
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
