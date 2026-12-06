@@ -73,7 +73,7 @@ license = "MIT"
 [workspace.dependencies]
 # Private (miaulightouch/mmk-core): CI reads it with a deploy key. To build against a local copy, see
 # README.md (Requirements).
-mmk-core = { git = "ssh://git@github.com/miaulightouch/mmk-core.git", branch = "feat/hit-calc" }
+mmk-core = { git = "ssh://git@github.com/miaulightouch/mmk-core.git", branch = "main" }
 
 [profile.release]
 opt-level = 3
