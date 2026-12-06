@@ -44,8 +44,8 @@ fn record_pcap() {
     let out = PathBuf::from(std::env::var("MMK_RECORD_OUT").expect("MMK_RECORD_OUT"));
     let h = History::open(out, 100_000);
     let mut enc = crate::tracker::Tracker::new(20.0);
-    if let Some(n) = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok()) {
-        enc.set_dots(&n.dots);
+    if let Some(g) = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok()) {
+        enc.set_game(&g.to_proto());
     }
     enc.record_fields = std::env::var("MMK_RECORD_FIELDS").map_or(true, |v| v != "0");
     // Numbered from MMK_FIRST_ID when given (fixture ids must not clash).

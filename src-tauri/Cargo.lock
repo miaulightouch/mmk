@@ -2289,6 +2289,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "mmk-core",
  "mmk-meter",
+ "mmk-proto",
  "parking_lot",
  "qrcode",
  "rustls-pki-types",
@@ -2308,6 +2309,7 @@ dependencies = [
 [[package]]
 name = "mmk-core"
 version = "0.1.0"
+source = "git+ssh://git@github.com/miaulightouch/mmk-core.git?branch=main#ff425abaf53cadcbab4765ca38f43f41581ac26f"
 dependencies = [
  "anyhow",
  "brotli-decompressor 5.0.3",

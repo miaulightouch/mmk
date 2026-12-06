@@ -7,7 +7,6 @@ use mmk_core::msg::Msg;
 use mmk_core::pipeline::FlowKey;
 use mmk_core::proto::v1::{self, event::Kind};
 use mmk_meter::Fights;
-use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 
 /// What handling a message changed.
@@ -63,8 +62,8 @@ impl Tracker {
     }
 
     /// Names of the damage-over-time effects (their damage is told as the effect's).
-    pub fn set_dots(&mut self, names: &HashMap<u32, String>) {
-        self.interp.set_dots(names);
+    pub fn set_game(&mut self, game: &mmk_proto::v1::GameData) {
+        self.interp.set_game(game);
     }
 
     /// Connection `f` was already open when capture began.

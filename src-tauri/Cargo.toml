@@ -28,6 +28,8 @@ ts-rs = "12"
 mmk-core.workspace = true
 # Fights, views and records made from the decoder's facts (../meter).
 mmk-meter = { path = "../meter" }
+# The contract with the decoder (../proto).
+mmk-proto = { path = "../proto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
