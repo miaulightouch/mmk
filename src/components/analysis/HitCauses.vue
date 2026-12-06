@@ -12,6 +12,8 @@ import { useTimeGestures, type Point } from '@/lib/chart/timeGestures'
 import { panView, timeAxis, useLocalView, zoomView, type TimeView } from '@/lib/chart/view'
 import type { Fight, Who } from '@/lib/analysis'
 import { compact, fmt, units } from '@/lib/format'
+import HitReceipt from '@/components/analysis/HitReceipt.vue'
+import { calcOf, effectSkills, tagName, tagsOf } from '@/lib/hitCalc'
 import { BEFORE_SECS, biggest, chainBefore, conversionMap, effectsAt } from '@/lib/hits'
 import { alpha, theme } from '@/lib/theme'
 import { useNamesStore } from '@/stores/names'
@@ -172,6 +174,11 @@ const all = ref(false)
 watch(picked, () => (all.value = false))
 const chain = computed(() => (picked.value ? chainBefore(props.log, picked.value, props.who.uses) : []))
 const who = computed(() => props.who.id)
+const calc = computed(() => (picked.value ? calcOf(picked.value) : null))
+/** Whether the record has receipts at all (older ones do not). */
+const hasCalc = computed(() => props.log.hits.some((h) => calcOf(h)))
+/** The skill behind each effect, where a receipt names it. */
+const skillOf = computed(() => effectSkills(props.log.hits))
 /** The hits that led to the one picked, by skill: how many hits and stacks each. */
 const usedBySkill = (c: (typeof used.value)[number]) => {
   const by = new Map<string, { hits: number; stacks: number }>()
@@ -208,10 +215,13 @@ function show(h: HitView) {
         <b text-strong text-sm>{{ names.skillName(picked.skill) }}</b>
         <span font-mono text-strong text-sm :title="fmt(picked.amount)">{{ compact(picked.amount) }}</span>
         <span v-if="picked.crit" rounded px-1 bg-accent text-on-accent font-semibold>爆擊</span>
+        <span v-for="t in tagsOf(picked)" :key="t" rounded px-1 bg-raised text-text>{{ tagName(t) }}</span>
         <span text-muted>→ {{ nameOf(picked.dst) }}</span>
         <span v-if="who !== picked.src" text-muted>（{{ nameOf(picked.src) }}）</span>
         <span text-muted>{{ skill ? '這個技能' : '整場' }}第 {{ rank }} 大</span>
       </p>
+      <HitReceipt v-if="calc" :calc="calc" :amount="picked.amount" :target="nameOf(picked.dst)" />
+      <p v-else-if="hasCalc" text-muted>這一擊算不出明細（缺技能係數或施放者屬性）</p>
       <!-- Stacks it used up, and the hits (green on the chart) that had put them on. -->
       <section v-for="c in used" :key="c.key" rounded-lg border border-good border-opacity-40 px-2 py-1.5 flex flex-col gap-1>
         <h3 flex flex-wrap items-baseline gap-x-1.5>
@@ -252,6 +262,7 @@ function show(h: HitView) {
             <li v-for="e in all ? list : list.slice(0, FEW)" :key="e.name" flex items-baseline gap-1.5 min-w-0>
               <span min-w-0 truncate :class="e.mine ? 'text-text' : 'text-muted'" :title="e.name">{{ e.name }}</span>
               <b v-if="e.stacks > 1" shrink-0 font-mono text-strong whitespace-nowrap>{{ e.stacks }} 層</b>
+              <span v-if="skillOf.has(e.key)" shrink-0 text-muted whitespace-nowrap>← {{ names.skillName(skillOf.get(e.key)!) }}</span>
               <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="`${e.count} 份同名效果`">×{{ e.count }}</span>
               <span v-if="!e.mine" shrink-0 text-muted whitespace-nowrap>別人的</span>
               <span v-if="e.endedBy" shrink-0 text-accent whitespace-nowrap>這一擊後消失</span>
