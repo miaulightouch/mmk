@@ -215,6 +215,8 @@ message EffectRows {
 // ---------- events ----------
 
 message Event {
+  // 10 was Break: grouping hits on a broken target is the app's (from the hit flags).
+  reserved 10;
   oneof kind {
     Status status = 1;
     Zone zone = 2;
@@ -225,10 +227,10 @@ message Event {
     Cast cast = 7;
     Effect effect = 8;
     EffectEnd effect_end = 9;
-    Break break = 10;
     SkillGrades skill_grades = 11;
     RawPacket raw_packet = 12;
     Flow joined = 13;
+    SelfNamed self_named = 14;
   }
 }
 
@@ -346,10 +348,12 @@ message EffectEnd {
   uint64 instance = 3;
 }
 
-// Our hits on a target that is broken (or that broke it).
-message Break {
+// Our character, whose name was not known in the fights just before (a connection already open when capture
+// began), turned out to be this one: the fights since the last one whose own character had a name are its.
+message SelfNamed {
   double t = 1;
-  uint64 target = 2;
+  string name = 2;
+  optional uint32 job = 3;
 }
 
 // Enhancement grades of our own skills (they are the character's: they hold across zones).
