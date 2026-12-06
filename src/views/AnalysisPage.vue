@@ -96,8 +96,8 @@ const fight = computed(() => {
     other: theme().other,
   })
 })
-/** Pets counted in their owners. */
-const fold = ref(true)
+/** Pets counted in their owners (設定 › 顯示). */
+const fold = computed(() => prefs.foldPets)
 /** The actors as listed: with their pets when folded. */
 const list = computed(() => (fight.value ? folded(fight.value, fold.value) : []))
 const find = (id: number | null) => (id === null ? null : (list.value.find((w) => w.id === id) ?? fight.value?.actors.find((w) => w.id === id) ?? null))
@@ -238,7 +238,7 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
           <h2 class="card-title">誰打多少</h2>
           <span class="hint" truncate>點名字看他・勾選畫進走勢圖</span>
         </div>
-        <RosterTable v-model:focus="whoId" v-model:compare="compareIds" v-model:fold="fold" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" />
+        <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" />
       </section>
 
       <!-- Its parts keep their height (shrink-0) and the column scrolls: a long tab would otherwise squeeze the tabs away. -->
@@ -282,7 +282,7 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
             <h2 class="card-title">誰打多少</h2>
             <span class="hint" truncate>點名字看他・勾選畫進走勢圖</span>
           </div>
-          <RosterTable v-model:focus="whoId" v-model:compare="compareIds" v-model:fold="fold" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" @pick="onPick" />
+          <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" @pick="onPick" />
         </TabsContent>
 
         <TabsContent value="trend" flex flex-col gap-1.5>

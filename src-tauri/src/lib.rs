@@ -84,11 +84,15 @@ pub struct Prefs {
     pub units: String,
     /// Characters marked as our own by hand.
     pub self_names: Vec<String>,
+    /// Fight analysis: pets and companions counted in their owner's row.
+    pub fold_pets: bool,
+    /// Fight analysis: in a list of over a dozen, rows under 1% are left out until asked for.
+    pub hide_small: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![] }
+        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true }
     }
 }
 
