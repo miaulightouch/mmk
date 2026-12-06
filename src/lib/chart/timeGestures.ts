@@ -66,7 +66,12 @@ export function useTimeGestures(el: Readonly<ShallowRef<HTMLElement | null>>, h:
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const p = local(e)
     touch = e.pointerType !== 'mouse'
-    el.value!.setPointerCapture(e.pointerId)
+    // (Throws for a pointer the browser does not know, as a made-up one in a test.)
+    try {
+      el.value!.setPointerCapture(e.pointerId)
+    } catch {
+      /* moves still come while over the element */
+    }
     if (touch) {
       touches.set(e.pointerId, p)
       if (touches.size === 2) {

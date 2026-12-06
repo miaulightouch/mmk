@@ -1,5 +1,6 @@
 // The fight analysis page on saved fights: the list of who did what, a player's tabs, the number cards and the hits.
 import {
+  fixture,
   checkSkills,
   BOSS,
   EFFECTS,
@@ -111,3 +112,60 @@ for (const id of [BOSS, EFFECTS]) {
     }
   })
 }
+
+test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the charts zoom by touch or wheel`, async ({ page }) => {
+  await open(page, { fights: [EFFECTS] })
+  await show(page, EFFECTS)
+  await toAnalysis(page)
+  const who = players(EFFECTS).find((p) => p.hits)!
+  await pick(page, who.name)
+  await tab(page, '單擊')
+  const f = fixture(EFFECTS)
+  const log = f.hits.find((h) => h.who[0] === who.id)!.log
+  const end = f.frames.at(-1)!.view.duration
+  const ymax = Math.max(...log.hits.map((h) => h.amount)) * 1.08
+  // The first time the target's 25 stacks go: the hit right after the drop.
+  const boom = log.hits.find((h) => h.seq === 1458)!
+  const c = page.locator('main [role=tabpanel][data-state=active] canvas')
+  const b = (await c.boundingBox())!
+  // The chart's padding: 48 px left, 10 right, 10 top, 22 under.
+  const at = (t: number, amount: number) => ({ x: b.x + 48 + (t / end) * (b.width - 58), y: b.y + 10 + (b.height - 32) * (1 - amount / ymax) })
+  const p = at(boom.t, boom.amount)
+  if (isPhone(page)) await page.touchscreen.tap(p.x, p.y)
+  else await page.mouse.click(p.x, p.y)
+  const used = page.locator('main section', { hasText: '用掉' }).first()
+  await expect(used).toContainText('25 層')
+  await expect(used).toContainText('來自 14 擊')
+  await checkPage(page, 'shatter')
+
+  // Zoom: two fingers apart on a phone, the wheel with a mouse; then the button zooms back out.
+  if (isPhone(page))
+    await page.evaluate(
+      ({ x, y }) => {
+        const el = document.querySelector('main [role=tabpanel][data-state=active] canvas')!
+        const send = (type: string, id: number, cx: number) =>
+          el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: cx, clientY: y, bubbles: true, isPrimary: id === 1 }))
+        send('pointerdown', 1, x - 10)
+        send('pointerdown', 2, x + 10)
+        for (let d = 15; d <= 100; d += 5) {
+          send('pointermove', 1, x - d)
+          send('pointermove', 2, x + d)
+        }
+        send('pointerup', 1, x - 100)
+        send('pointerup', 2, x + 100)
+      },
+      p,
+    )
+  else {
+    await page.mouse.move(p.x, p.y)
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100)
+  }
+  const reset = page.getByRole('button', { name: '還原縮放' })
+  await expect(reset).toBeVisible()
+  await checkPage(page, 'zoomed hits')
+  // The same stretch on the other time charts.
+  await tab(page, '時間軸')
+  await expect(reset).toBeVisible()
+  await reset.click()
+  await expect(reset).toHaveCount(0)
+})
