@@ -8,11 +8,11 @@
 //!   at most every `EMIT_MIN`, so a burst of hits is coalesced into one repaint.
 
 use mmk_core::capture;
-use mmk_core::dps::Encounters;
 use mmk_core::msg;
 use mmk_core::pcapfile::{self, LINKTYPE_ETHERNET};
 use mmk_core::pipeline::Decoder;
-pub use mmk_core::view::{EncounterSummary, meter_view, summaries, unix_now};
+pub use mmk_meter::view::unix_now;
+pub use mmk_meter::view::{EncounterSummary, meter_view, summaries};
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::fs::File;
@@ -26,6 +26,7 @@ use tauri::AppHandle;
 
 use crate::history::History;
 use crate::sysstat::{Sampler, Usage};
+use crate::tracker::Tracker;
 
 /// Minimum spacing of meter events (10 Hz). Each is a snapshot of the fight (mostly the end of its
 /// timelines, see `web`), so this bounds the work and garbage of the UI as well as how often it repaints.
@@ -95,7 +96,7 @@ pub struct Status {
 }
 
 pub struct Engine {
-    pub encounters: Arc<Mutex<Encounters>>,
+    pub tracker: Arc<Mutex<Tracker>>,
     /// Fights saved to disk; each is saved when it closes and when capture stops.
     pub history: Arc<History>,
     /// Space meter events at least `EMIT_MIN` apart; read on every event, so it applies at once.
@@ -124,7 +125,7 @@ fn save_world(path: &std::path::Path, w: &mmk_core::dps::World) {
 
 impl Engine {
     pub fn new(idle: f64, history: Arc<History>, world: PathBuf) -> Self {
-        let mut enc = Encounters::new(idle);
+        let mut enc = Tracker::new(idle);
         enc.keep = KEEP_IN_MEMORY;
         enc.number_from(history.next_id());
         enc.set_recording(true);
@@ -134,11 +135,11 @@ impl Engine {
         }
         Self {
             world,
-            encounters: Arc::new(Mutex::new(enc)),
+            tracker: Arc::new(Mutex::new(enc)),
             history,
             throttle: Arc::new(AtomicBool::new(true)),
             step_ms: Arc::new(AtomicU32::new(1000)),
-            chart_actors: Arc::new(AtomicU32::new(mmk_core::view::TIMELINE_ACTORS as u32)),
+            chart_actors: Arc::new(AtomicU32::new(mmk_meter::view::TIMELINE_ACTORS as u32)),
             running: Mutex::new(None),
             status: Arc::new(Mutex::new(Status { state: State::Idle, ..Default::default() })),
         }
@@ -154,7 +155,7 @@ impl Engine {
 
     /// Save the fight in progress (again, if it goes on later); written by the history's thread.
     pub fn save_current(&self) {
-        let current = History::current(&self.encounters.lock());
+        let current = History::current(&self.tracker.lock());
         self.history.save_current(current);
     }
 
@@ -164,7 +165,7 @@ impl Engine {
             stop.store(true, Ordering::Relaxed);
             let _ = h.join();
         }
-        let enc = self.encounters.lock();
+        let enc = self.tracker.lock();
         self.history.finish_all(&enc);
         let w = enc.world();
         drop(enc);
@@ -197,13 +198,13 @@ impl Engine {
         // A replay comes out the same every time: nothing taken over from an earlier run.
         #[cfg(feature = "dev")]
         if matches!(source, Source::Replay { .. }) {
-            self.encounters.lock().no_resume();
+            self.tracker.lock().resume(Default::default());
         }
         let stop = Arc::new(AtomicBool::new(false));
         let ctx = Ctx {
             app,
             stop: stop.clone(),
-            enc: self.encounters.clone(),
+            enc: self.tracker.clone(),
             history: self.history.clone(),
             throttle: self.throttle.clone(),
             step_ms: self.step_ms.clone(),
@@ -220,7 +221,7 @@ impl Engine {
 struct Ctx {
     app: AppHandle,
     stop: Arc<AtomicBool>,
-    enc: Arc<Mutex<Encounters>>,
+    enc: Arc<Mutex<Tracker>>,
     history: Arc<History>,
     throttle: Arc<AtomicBool>,
     step_ms: Arc<AtomicU32>,
@@ -518,7 +519,9 @@ impl Ctx {
                     if !joined.is_empty() {
                         let mut enc = self.enc.lock();
                         for f in joined {
-                            enc.joined(f);
+                            let c = enc.joined(ts, f);
+                            dirty |= c.updated;
+                            history_dirty |= c.closed;
                         }
                     }
                     if !evs.is_empty() {
@@ -528,7 +531,7 @@ impl Ctx {
                             frames += 1;
                             for m in msg::decode(&ev.frame) {
                                 messages += 1;
-                                let c = enc.handle_from(ev.ts, Some(ev.flow), &m);
+                                let c = enc.handle(ev.ts, Some(ev.flow), &m);
                                 dirty |= c.updated;
                                 history_dirty |= c.closed;
                                 world |= c.world || c.closed;
@@ -651,11 +654,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mmk-world-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("world.json");
-        let mut w = mmk_core::dps::Encounters::new(20.0);
-        w.handle(0.0, &mmk_core::msg::Msg::Zone(7));
-        super::save_world(&path, &w.world());
-        w.handle(0.0, &mmk_core::msg::Msg::Zone(8));
-        super::save_world(&path, &w.world());
+        let w = |zone| mmk_core::dps::World { zone: Some(zone), ..Default::default() };
+        super::save_world(&path, &w(7));
+        super::save_world(&path, &w(8));
         let back: mmk_core::dps::World = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(back.zone, Some(8));
         assert!(!path.with_extension("json.tmp").exists());

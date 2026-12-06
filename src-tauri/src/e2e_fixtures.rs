@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use mmk_core::view::ActorKind;
+use mmk_meter::view::ActorKind;
 use serde_json::json;
 
 use crate::history::{self, History};
@@ -41,7 +41,7 @@ fn record_pcap() {
     let pcap = PathBuf::from(std::env::var("MMK_PCAP").expect("MMK_PCAP"));
     let out = PathBuf::from(std::env::var("MMK_RECORD_OUT").expect("MMK_RECORD_OUT"));
     let h = History::open(out, 100_000);
-    let mut enc = mmk_core::dps::Encounters::new(20.0);
+    let mut enc = crate::tracker::Tracker::new(20.0);
     if let Some(n) = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok()) {
         enc.set_dots(&n.dots);
     }
@@ -55,11 +55,11 @@ fn record_pcap() {
     while let Some((ts, data)) = r.next_packet().unwrap() {
         dec.push_ethernet(ts, &data, &mut evs);
         for f in dec.take_joined() {
-            enc.joined(f);
+            enc.joined(ts, f);
         }
         for ev in evs.drain(..) {
             for m in mmk_core::msg::decode(&ev.frame) {
-                enc.handle_from(ev.ts, Some(ev.flow), &m);
+                enc.handle(ev.ts, Some(ev.flow), &m);
             }
         }
         let outs = enc.take_records();
@@ -94,7 +94,7 @@ fn write_e2e_fixtures() {
     }
     let h = History::open(dir.clone(), 100_000);
     // The game's tables, when the client is installed here: hits are worked out with them.
-    let names = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok());
+    let game = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok()).map(|n| n.to_proto());
     let replays = Replays::default();
     for summary in h.summaries(vec![]) {
         let id = summary.id;
@@ -123,7 +123,7 @@ fn write_e2e_fixtures() {
                 let mut who = vec![p.id];
                 who.extend(last.actors.iter().filter(|a| a.pet.is_some_and(|(_, owner)| owner == p.id)).map(|a| a.id));
                 let set: HashSet<u64> = who.iter().copied().collect();
-                let log = mmk_core::hits::hit_log(history::playable(&path).unwrap().start, &playable.events, &set, names.as_ref());
+                let log = mmk_meter::hits::hit_log(&playable.snapshot, &playable.events, playable.idle, &set, game.as_ref()).unwrap();
                 json!({ "who": who, "log": log })
             })
             .collect();

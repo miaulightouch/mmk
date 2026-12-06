@@ -1,7 +1,7 @@
 //! Fights saved to disk, listed and shown across runs.
 //!
-//! Each fight is one record file (`<start>_<id>.mmkr`): what the fight's numbers are made from (see
-//! `mmk_core::record`), so views are worked out when a fight is shown, by the rules of the version
+//! Each fight is one record file (`<start>_<id>.mmkr`): what the fight's numbers are made from, the decoder's
+//! facts (see `mmk_meter::record`), so views are worked out when a fight is shown, by the rules of the version
 //! showing it. What the UI lists comes from the summaries in `index.json`, so starting up reads one
 //! small file; the index can be made again from the files.
 //!
@@ -12,11 +12,12 @@
 //! whole, compressed, and the `.part` file removed. One left behind (MMK did not end normally) is
 //! finished on the next start, up to its last whole block.
 //!
-//! Files of earlier versions (`.json.zlib`, `.json.zst`) are not read; they are left where they are.
+//! Files of earlier versions (`.json.zlib`, `.json.zst`, and records of codec 1, made of the decoder's messages)
+//! are not read; they are left where they are.
 
-use mmk_core::dps::{Encounter, Encounters, TICK};
-use mmk_core::record::{self, CODEC_VERSION, Out, RULES_VERSION};
-use mmk_core::view::{self, EncounterSummary, MeterView, TimelineDetail, unix_now};
+use mmk_meter::record::{self, CODEC_VERSION, Out, RULES_VERSION};
+use mmk_meter::view::{self, EncounterSummary, MeterView, TimelineDetail, unix_now};
+use mmk_meter::{Fights, TICK};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -51,7 +52,7 @@ const BLOCK_EVENTS: u32 = 256;
 pub struct Meta {
     /// Version of MMK that made it.
     pub app: String,
-    /// `mmk_core::record::RULES_VERSION` of that version.
+    /// `mmk_meter::record::RULES_VERSION` of that version.
     pub rules: u32,
     pub id: u32,
     /// Unix seconds of the first hit.
@@ -265,14 +266,21 @@ fn parse_within(b: &[u8], max: usize) -> Result<Parsed, String> {
 }
 
 /// The fight a record holds, tracked to its end.
-fn replay(p: &Parsed) -> Result<Encounters, String> {
-    if p.codec > CODEC_VERSION {
-        return Err("較新版本 MMK 的紀錄檔".into());
-    }
-    record::replay(&p.snapshot, &p.events, p.meta.id).map_err(|e| e.to_string())
+fn replay(p: &Parsed) -> Result<Fights, String> {
+    readable(p)?;
+    record::replay(&p.snapshot, &p.events, p.meta.id, p.meta.idle)
 }
 
-fn summary_of(enc: &Encounters, e: &Encounter) -> EncounterSummary {
+/// Whether this version reads `p`'s events.
+fn readable(p: &Parsed) -> Result<(), String> {
+    match p.codec {
+        CODEC_VERSION => Ok(()),
+        c if c > CODEC_VERSION => Err("較新版本 MMK 的紀錄檔".into()),
+        _ => Err("舊版 MMK 的紀錄檔，這個版本讀不了".into()),
+    }
+}
+
+fn summary_of(enc: &Fights, e: &mmk_meter::Fight) -> EncounterSummary {
     let mut s = view::summary(enc, e);
     s.current = false;
     s
@@ -334,7 +342,7 @@ enum Step {
 enum Job {
     /// Write a fight's file; then remove its `.part` file, if given.
     Write { meta: Meta, snapshot: Vec<u8>, events: Vec<u8>, count: u32, summary: EncounterSummary, part: Option<PathBuf> },
-    /// Give our own character in a saved fight the name learned after it (see `Encounters::take_named`).
+    /// Give our own character in a saved fight the name learned after it (see `Fights::take_named`).
     Name { id: u32, name: String, job: Option<u32> },
     /// Tell when everything before is done.
     Barrier(mpsc::Sender<()>),
@@ -359,15 +367,19 @@ impl History {
         let mut saved: Vec<Saved> = index.unwrap_or_default().into_iter().filter(|s| s.file.ends_with(&format!(".{EXT}")) && dir.join(&s.file).is_file()).collect();
         // Files the index does not list (it was lost, or MMK ended before writing it): from their trailers.
         let listed: HashSet<String> = saved.iter().map(|s| s.file.clone()).collect();
-        let mut found = false;
+        // Records of an older codec are not read (nor listed); their files are left where they are.
+        let before = saved.len();
+        saved.retain(|s| s.codec == CODEC_VERSION);
+        let mut found = saved.len() < before;
         for path in files_with(&dir, &format!(".{EXT}")) {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             if listed.contains(&name) {
                 continue;
             }
             match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| parse(&b).map(|p| (p, b.len()))) {
+                Ok((p, _)) if p.codec != CODEC_VERSION => {}
                 Ok((p, bytes)) => {
-                    let summary = p.summary.clone().or_else(|| replay(&p).ok().filter(|e| !e.current.meter.is_empty()).map(|e| summary_of(&e, &e.current)));
+                    let summary = p.summary.clone().or_else(|| replay(&p).ok().filter(|e| !e.current.is_empty()).map(|e| summary_of(&e, &e.current)));
                     if let Some(summary) = summary {
                         saved.push(Saved { file: name, summary, codec: p.codec, rules: p.meta.rules, events: p.count, bytes: bytes as u64 });
                         found = true;
@@ -426,7 +438,7 @@ impl History {
                 }
             };
             match replay(&p) {
-                Ok(e) if !e.current.meter.is_empty() => {
+                Ok(e) if !e.current.is_empty() => {
                     let summary = summary_of(&e, &e.current);
                     crate::log::info(format_args!("history: finished fight {} from {} events left over", p.meta.id, p.count));
                     self.run(Job::Write { meta: p.meta, snapshot: p.snapshot, events: p.events, count: p.count, summary, part: Some(part) });
@@ -488,9 +500,9 @@ impl History {
         let _ = rx.recv_timeout(Duration::from_secs(30));
     }
 
-    /// What recording produced (`Encounters::take_records`), with what it needs of `enc` (which has the
+    /// What recording produced (`Fights::take_records`), with what it needs of `enc` (which has the
     /// fights it names): taken while the tracker is locked, written by [`History::record`] after.
-    pub fn pending(outs: Vec<Out>, enc: &Encounters) -> Pending {
+    pub fn pending(outs: Vec<Out>, enc: &Fights) -> Pending {
         let steps = outs
             .into_iter()
             .map(|o| match o {
@@ -564,9 +576,9 @@ impl History {
     }
 
     /// The fight in progress, for [`History::save_current`]: taken while the tracker is locked.
-    pub fn current(enc: &Encounters) -> Option<(u32, EncounterSummary)> {
+    pub fn current(enc: &Fights) -> Option<(u32, EncounterSummary)> {
         let e = &enc.current;
-        (!e.meter.is_empty()).then(|| (e.id, summary_of(enc, e)))
+        (!e.is_empty()).then(|| (e.id, summary_of(enc, e)))
     }
 
     /// Save the fight in progress (see [`History::current`]) as it is so far; it goes on being recorded.
@@ -581,7 +593,7 @@ impl History {
         }
     }
 
-    /// Name our own character in the saved fights given, from a later fight (`Encounters::take_named`).
+    /// Name our own character in the saved fights given, from a later fight (`Fights::take_named`).
     pub fn name_self(&self, fights: Vec<(u32, String, Option<u32>)>) {
         for (id, name, job) in fights {
             self.send(Job::Name { id, name, job });
@@ -589,10 +601,10 @@ impl History {
     }
 
     /// Save the fights in progress and stop recording them (MMK is ending).
-    pub fn finish_all(&self, enc: &Encounters) {
+    pub fn finish_all(&self, enc: &Fights) {
         let all: Vec<LiveRecord> = self.live.lock().drain().map(|(_, r)| r).collect();
         for r in all {
-            match enc.get(r.meta.id).filter(|e| !e.meter.is_empty()) {
+            match enc.get(r.meta.id).filter(|e| !e.is_empty()) {
                 Some(e) => self.finish(r, summary_of(enc, e)),
                 None => {
                     drop(r.file);
@@ -658,13 +670,13 @@ impl History {
     fn name(&self, id: u32, name: &str, job: Option<u32>) -> Result<(), String> {
         let Some(file) = self.saved.lock().iter().find(|s| s.summary.id == id).map(|s| s.file.clone()) else { return Ok(()) };
         let p = parse(&std::fs::read(self.dir.join(&file)).map_err(|e| e.to_string())?)?;
-        if p.codec > CODEC_VERSION || p.meta.anonymized {
+        if readable(&p).is_err() || p.meta.anonymized {
             return Ok(());
         }
-        let Some((events, count)) = record::name_self(&p.snapshot, &p.events, name, job).map_err(|e| e.to_string())? else { return Ok(()) };
-        let e = record::replay(&p.snapshot, &events, id).map_err(|e| e.to_string())?;
+        let Some((snapshot, events)) = record::name_self(&p.snapshot, &p.events, name, job)? else { return Ok(()) };
+        let e = record::replay(&snapshot, &events, id, p.meta.idle)?;
         let summary = summary_of(&e, e.get(id).unwrap_or(&e.current));
-        self.write(&p.meta, &p.snapshot, &events, count, summary)
+        self.write(&p.meta, &snapshot, &events, p.count, summary)
     }
 
     fn write_index(&self, saved: &[Saved]) -> Result<(), String> {
@@ -773,29 +785,29 @@ impl History {
         let data = std::fs::read(&path).map_err(|e| e.to_string())?;
         let Some((label, keep)) = anonymize else { return Ok(data) };
         let p = parse(&data)?;
-        let (snapshot, events, count) = record::anonymize(&p.snapshot, &p.events, label, keep).map_err(|e| e.to_string())?;
+        readable(&p)?;
+        let (snapshot, events) = record::anonymize(&p.snapshot, &p.events, label, keep)?;
         let mut meta = p.meta;
         meta.anonymized = true;
-        let e = record::replay(&snapshot, &events, meta.id).map_err(|e| e.to_string())?;
-        Ok(encode(&meta, &snapshot, &events, count, &summary_of(&e, &e.current)))
+        let e = record::replay(&snapshot, &events, meta.id, meta.idle)?;
+        Ok(encode(&meta, &snapshot, &events, p.count, &summary_of(&e, &e.current)))
     }
 }
 
-/// A fight in a record file, ready to be played: the state it starts from and its events.
+/// A fight in a record file, ready to be played: what it starts from and its events, and the settings it was
+/// made with.
 pub struct Playable {
-    pub start: Encounters,
-    pub events: Vec<record::Event>,
+    pub snapshot: Vec<u8>,
+    pub events: Vec<u8>,
+    pub id: u32,
+    pub idle: f64,
 }
 
 /// Read the record file at `path` for playing it.
 pub fn playable(path: &Path) -> Result<Playable, String> {
     let p = parse(&std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)?;
-    if p.codec > CODEC_VERSION {
-        return Err("較新版本 MMK 的紀錄檔".into());
-    }
-    let cp = record::read_snapshot(&p.snapshot).map_err(|e| e.to_string())?;
-    let events = record::Events::new(&cp, &p.events).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-    Ok(Playable { start: Encounters::restore(&cp, p.meta.id), events })
+    readable(&p)?;
+    Ok(Playable { snapshot: p.snapshot, events: p.events, id: p.meta.id, idle: p.meta.idle })
 }
 
 fn files_with(dir: &Path, suffix: &str) -> Vec<PathBuf> {
@@ -808,6 +820,7 @@ fn files_with(dir: &Path, suffix: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracker::Tracker;
     use mmk_core::msg::{Damage, Msg, Player};
     use mmk_core::record::from_us;
 
@@ -827,16 +840,16 @@ mod tests {
     }
 
     /// Feeds messages as the engine does, handing what is recorded to `h`.
-    fn feed(h: &History, enc: &mut Encounters, msgs: &[(f64, Msg)]) {
+    fn feed(h: &History, enc: &mut Tracker, msgs: &[(f64, Msg)]) {
         for (ts, m) in msgs {
-            enc.handle(*ts, m);
+            enc.handle(*ts, None, m);
             let outs = enc.take_records();
             h.record(History::pending(outs, enc));
         }
     }
 
-    fn tracker(h: &History) -> Encounters {
-        let mut enc = Encounters::new(20.0);
+    fn tracker(h: &History) -> Tracker {
+        let mut enc = Tracker::new(20.0);
         enc.number_from(h.next_id());
         enc.set_recording(true);
         enc
@@ -855,7 +868,7 @@ mod tests {
         let mut enc = tracker(&h);
         feed(&h, &mut enc, &[(t(0), dmg(1, 10)), (t(500_000), dmg(1, 20)), (t(1_200_000), dmg(1, 30)), (t(60_000_000), dmg(1, 5))]);
         h.wait();
-        let start = enc.done[0].meter.start_ts.unwrap() as u64;
+        let start = enc.done[0].start.unwrap() as u64;
         assert_eq!(h.saved.lock()[0].file, format!("{start}_1.mmkr"));
         assert!(!files(&dir).iter().any(|f| f.ends_with(".part") && f.contains("_1.")), "{:?}", files(&dir));
         let live = view::meter_view(&enc, &enc.done[0], 1.0, view::TIMELINE_ACTORS);
@@ -865,10 +878,8 @@ mod tests {
         assert_eq!((list.len(), list[0].total, list[0].current), (1, 60, false));
         let v = again.load(1, 1.0, view::TIMELINE_ACTORS).unwrap();
         assert_eq!((v.step, v.timeline.clone()), (1.0, vec![30, 30]));
-        // The same as live, but for the target: numbered anew in the record.
-        let mut live = serde_json::to_value(&live).unwrap();
-        live["actors"][0]["targets"][0][0] = 2.into();
-        assert_eq!(serde_json::to_value(&v).unwrap(), live);
+        // The same as live.
+        assert_eq!(serde_json::to_value(&v).unwrap(), serde_json::to_value(&live).unwrap());
         let d = again.load_detail(1, 1.0).unwrap();
         assert_eq!(d.actors[0].skills[0].points, vec![(0, 30, 2, 0), (1, 30, 1, 0)]);
         assert!(serde_json::from_slice::<serde_json::Value>(&again.export(1).unwrap()).unwrap()["detail"].is_object());
@@ -917,7 +928,7 @@ mod tests {
         h.wait();
         let live_id = enc.current.id;
         let path = h.path(1).unwrap();
-        assert_eq!(playable(&path).unwrap().events.len(), 7);
+        assert_eq!(record::decode(&playable(&path).unwrap().events).unwrap().len(), 7);
         let r = crate::replay::Replays::default();
         let total = |at: f64| r.view(1, &path, at, 1.0, view::TIMELINE_ACTORS).unwrap();
         let f = total(0.0);

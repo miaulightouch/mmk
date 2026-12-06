@@ -7,6 +7,7 @@ mod log;
 mod replay;
 mod sysstat;
 mod tailscale;
+mod tracker;
 mod tray;
 #[cfg(test)]
 mod types_ts;
@@ -130,7 +131,7 @@ impl Default for Config {
             idle_secs: 20.0,
             throttle_ui: true,
             chart_step: 1.0,
-            chart_actors: mmk_core::view::TIMELINE_ACTORS as u32,
+            chart_actors: mmk_meter::view::TIMELINE_ACTORS as u32,
             gpu_acceleration: false,
             history_days: 30,
             record_fields: false,
@@ -206,7 +207,7 @@ impl Config {
         self.port = self.port.max(1);
         self.idle_secs = if self.idle_secs.is_finite() { self.idle_secs.clamp(1.0, 600.0) } else { 20.0 };
         self.chart_step = if self.chart_step.is_finite() { self.chart_step.clamp(0.1, 1.0) } else { 1.0 };
-        self.chart_actors = self.chart_actors.clamp(1, mmk_core::view::MAX_ACTORS as u32);
+        self.chart_actors = self.chart_actors.clamp(1, mmk_meter::view::MAX_ACTORS as u32);
         self.history_days = self.history_days.clamp(1, 3650);
         self.capture_days = self.capture_days.clamp(1, 365);
         self.capture_count = self.capture_count.clamp(1, 10_000);
@@ -337,7 +338,7 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
         config.web_key = state.config.lock().web_key.clone();
     }
     {
-        let mut enc = state.engine.encounters.lock();
+        let mut enc = state.engine.tracker.lock();
         enc.idle = config.idle_secs;
         enc.record_fields = config.record_fields;
     }
@@ -509,7 +510,7 @@ fn status(state: State<'_, App>) -> Status {
 
 #[tauri::command]
 fn encounters(state: State<'_, App>) -> Vec<EncounterSummary> {
-    let live = engine::summaries(&state.engine.encounters.lock());
+    let live = engine::summaries(&state.engine.tracker.lock());
     state.engine.history.summaries(live)
 }
 
@@ -520,7 +521,7 @@ fn encounter_view(app: &AppHandle, id: u32, stream: web::Stream) -> Option<web::
     let step = st.engine.step_ms.load(Ordering::Relaxed) as f64 / 1000.0;
     let chart = st.engine.chart_actors.load(Ordering::Relaxed) as usize;
     {
-        let enc = st.engine.encounters.lock();
+        let enc = st.engine.tracker.lock();
         if let Some(e) = enc.get(id) {
             let live = e.id == enc.current.id;
             return Some(web::whole(app, stream, live, || engine::meter_view(&enc, e, step, chart)));
@@ -540,7 +541,7 @@ fn encounter(app: AppHandle, id: u32) -> Option<web::Update> {
 fn delete_encounters(app: AppHandle, state: State<'_, App>, ids: Vec<u32>) -> usize {
     // The fight in progress is not deleted: it is saved again as it goes on.
     let ids: Vec<u32> = {
-        let mut enc = state.engine.encounters.lock();
+        let mut enc = state.engine.tracker.lock();
         let current = enc.current.id;
         let ids: Vec<u32> = ids.into_iter().filter(|&i| i != current).collect();
         // This run's closed fights are listed (and shown) from memory first.
@@ -596,21 +597,22 @@ fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::Replay
 
 /// A saved fight's per-skill damage over time as it stood `at` seconds in.
 #[tauri::command]
-fn replay_detail(state: State<'_, App>, id: u32, at: f64) -> Result<mmk_core::view::TimelineDetail, String> {
+fn replay_detail(state: State<'_, App>, id: u32, at: f64) -> Result<mmk_meter::view::TimelineDetail, String> {
     let path = state.engine.history.path(id).ok_or("找不到這場戰鬥的紀錄")?;
     let step = state.engine.step_ms.load(Ordering::Relaxed) as f64 / 1000.0;
     state.replays.detail(id, &path, at, step)
 }
 /// A saved fight's hits by `who` (a player and their pets), and the status effects on them and on whom they hit.
 #[tauri::command]
-async fn encounter_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result<mmk_core::hits::HitLog, String> {
+async fn encounter_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result<mmk_meter::hits::HitLog, String> {
     let path = state.engine.history.path(id).ok_or("戰鬥存檔後才有逐擊資料")?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
     // Hits are worked out once the game's tables are read.
     let names = state.names.get().cloned();
     tauri::async_runtime::spawn_blocking(move || {
         let p = history::playable(&path)?;
-        Ok(mmk_core::hits::hit_log(p.start, &p.events, &who, names.as_deref()))
+        let game = names.map(|n| n.to_proto());
+        mmk_meter::hits::hit_log(&p.snapshot, &p.events, p.idle, &who, game.as_ref())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -618,17 +620,17 @@ async fn encounter_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result
 
 /// Per-skill damage over time of a fight, at the chart resolution.
 #[tauri::command]
-fn encounter_detail(state: State<'_, App>, id: u32, from: Option<u32>, have: Option<Vec<u64>>) -> Option<mmk_core::view::TimelineDetail> {
+fn encounter_detail(state: State<'_, App>, id: u32, from: Option<u32>, have: Option<Vec<u64>>) -> Option<mmk_meter::view::TimelineDetail> {
     let step = state.engine.step_ms.load(Ordering::Relaxed) as f64 / 1000.0;
     {
-        let enc = state.engine.encounters.lock();
+        let enc = state.engine.tracker.lock();
         if let Some(e) = enc.get(id) {
-            let mut d = mmk_core::view::timeline_detail(&enc, e, step);
+            let mut d = mmk_meter::view::timeline_detail(&enc, e, step);
             drop(enc);
             // The live fight changes only near its end: a receiver that has it sends where to start,
             // and whose detail it has.
             if let Some(from) = from {
-                mmk_core::view::cut_detail(&mut d, from, have.as_deref().unwrap_or_default());
+                mmk_meter::view::cut_detail(&mut d, from, have.as_deref().unwrap_or_default());
             }
             return Some(d);
         }
@@ -660,7 +662,7 @@ fn game_names(state: State<'_, App>) -> Option<Arc<Names>> {
     state.names.get().cloned()
 }
 
-fn load_names(app: AppHandle, slot: Arc<OnceLock<Arc<Names>>>, icons: Arc<AtomicBool>, enc: Arc<Mutex<mmk_core::dps::Encounters>>) {
+fn load_names(app: AppHandle, slot: Arc<OnceLock<Arc<Names>>>, icons: Arc<AtomicBool>, enc: Arc<Mutex<tracker::Tracker>>) {
     std::thread::spawn(move || {
         let Some(root) = mmk_core::gamedata::find_install() else { return };
         if let Ok(n) = mmk_core::gamedata::load_cached(&root, &mmk_core::gamedata::default_cache()) {
@@ -833,10 +835,10 @@ pub fn run() {
             let history = history::History::open(data_dir.join("fights"), config.history_days);
             let engine = Engine::new(config.idle_secs, history, data_dir.join("world.json"));
             engine.throttle.store(config.throttle_ui, Ordering::Relaxed);
-            engine.encounters.lock().record_fields = config.record_fields;
+            engine.tracker.lock().record_fields = config.record_fields;
             engine.step_ms.store(step_ms(config.chart_step), Ordering::Relaxed);
             engine.chart_actors.store(config.chart_actors, Ordering::Relaxed);
-            load_names(app.handle().clone(), names.clone(), icons.clone(), engine.encounters.clone());
+            load_names(app.handle().clone(), names.clone(), icons.clone(), engine.tracker.clone());
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
             let st = App { engine, default_captures_dir, names, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };

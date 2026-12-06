@@ -21,10 +21,13 @@ tauri-build = { version = "2", features = [] }
 # TypeScript declarations of what the app sends, made in tests (src/types_ts.rs).
 [dev-dependencies]
 mmk-core = { workspace = true, features = ["ts"] }
+mmk-meter = { path = "../meter", features = ["ts"] }
 ts-rs = "12"
 
 [dependencies]
 mmk-core.workspace = true
+# Fights, views and records made from the decoder's facts (../meter).
+mmk-meter = { path = "../meter" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
@@ -74,6 +77,11 @@ license = "MIT"
 # Private (miaulightouch/mmk-core): CI reads it with a deploy key. To build against a local copy, see
 # README.md (Requirements).
 mmk-core = { git = "ssh://git@github.com/miaulightouch/mmk-core.git", branch = "main" }
+
+# The decoder takes the contract (mmk-proto) from this repository by git; use the copy here, so the decoder and
+# mmk-meter share one.
+[patch."https://github.com/miaulightouch/mmk"]
+mmk-proto = { path = "../proto" }
 
 [profile.release]
 opt-level = 3
