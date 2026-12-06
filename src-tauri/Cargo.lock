@@ -2217,7 +2217,7 @@ dependencies = [
 [[package]]
 name = "mmk-core"
 version = "0.1.0"
-source = "git+ssh://git@github.com/miaulightouch/mmk-core.git?branch=feat/defence-calc#b8de6780acf301e69da6d4968f4dd52b8c1d8dab"
+source = "git+ssh://git@github.com/miaulightouch/mmk-core.git?branch=main#8ca11da17a431fa15f743170265ac665cbfb8ace"
 dependencies = [
  "anyhow",
  "brotli-decompressor 5.0.3",
