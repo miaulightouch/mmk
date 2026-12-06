@@ -6,6 +6,7 @@
 mod fight;
 pub mod record;
 mod roster;
+pub mod view;
 
 pub use fight::{ActorStats, Fight, Hit, SkillStats};
 pub use roster::Roster;
