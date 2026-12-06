@@ -466,6 +466,11 @@ export type Config = {
   captureDays: number
   captureCount: number
   /**
+   * Folder recordings are saved to (an absolute path); empty: `captures` in the data folder. Older
+   * recordings in it are deleted as `capture_limit_by` says, so it should hold recordings only.
+   */
+  captureDir: string
+  /**
    * Serve the meter to other devices (see `web`).
    */
   webEnabled: boolean

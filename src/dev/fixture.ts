@@ -74,6 +74,7 @@ export async function createFixture(): Promise<Backend> {
     captureLimitBy: 'days',
     captureDays: 7,
     captureCount: 200,
+    captureDir: '',
     webEnabled: false,
     webPort: 16800,
     webTailscale: false,
