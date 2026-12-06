@@ -5,12 +5,14 @@ import { deflateSync } from 'node:zlib'
 import { test as base, expect, type Page } from '@playwright/test'
 import type { Fixture } from '../src/dev/fixture'
 
-/** Fights the tests use (e2e/fixtures/<id>.json): field boss (38–39 players), dungeon parties, one with status effects. */
+/** Fights the tests use (e2e/fixtures/<id>.json): field boss (38–39 players), dungeon parties, one with status effects,
+ * one whose hits are worked out (recorded with the attack power and skill grades that needs). */
 export const BOSS = 102
 export const BOSS2 = 106
 export const DUNGEON = 3
 export const EFFECTS = 123
 export const PARTY = 90
+export const CALC = 200
 
 export function fixture(id: number): Fixture {
   return JSON.parse(readFileSync(new URL(`./fixtures/${id}.json`, import.meta.url), 'utf8'))
