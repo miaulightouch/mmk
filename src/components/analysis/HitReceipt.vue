@@ -37,6 +37,7 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
           <b text-strong>{{ times(s.factor) }}</b>
           <span v-if="s.inferred" font-sans text-xs rounded px-1 bg-raised text-muted>推論</span>
           <span v-if="STEP_NOTE[s.kind] && s.sources.length > 1" font-sans text-xs text-muted>{{ STEP_NOTE[s.kind] }}</span>
+          <span v-if="s.kind === 'defence' && calc.defence !== null" font-sans text-xs text-muted>目標防禦力 {{ fmt(calc.defence) }}</span>
         </p>
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
@@ -56,7 +57,8 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
         <span w-24 shrink-0 font-sans text-text>目標係數</span>
         <b text-strong>{{ times(calc.target) }}</b>
         <span font-sans text-xs rounded px-1 bg-raised text-muted>推論</span>
-        <span font-sans text-xs text-muted>同場打{{ target }}的其他擊推出（防禦等，表格未解）</span>
+        <span v-if="calc.defence !== null" font-sans text-xs text-muted>同場各擊共用：防禦之外還沒解出的部分</span>
+        <span v-else font-sans text-xs text-muted>同場打{{ target }}的其他擊推出（防禦等，表格未解）</span>
       </li>
       <li flex flex-wrap items-baseline gap-x-2>
         <span w-24 shrink-0 font-sans text-text>隨機與誤差</span>

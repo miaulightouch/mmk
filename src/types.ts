@@ -268,8 +268,13 @@ export type HitCalc = {
    */
   predicted: number
   /**
-   * The target's own factor (defence and what else is not known): the median of actual / predicted over
-   * our hits on that kind of monster in this fight, kills left out. Inferred.
+   * The target's defence power, when the defence step could be worked out from it.
+   */
+  defence: number | null
+  /**
+   * What is not known, as one factor: the median of actual / predicted over our hits in this fight, kills
+   * left out. With the target's defence known that is over all hits whose target's defence is known;
+   * otherwise (defence and all) over our hits on that kind of monster. Inferred.
    */
   target: number | null
   /**
@@ -296,7 +301,18 @@ export type CalcStep = {
  * In the order steps are listed.
  */
 export type StepKind =
-  'atk' | 'dmg' | 'taken' | 'final' | 'crit' | 'multiHit' | 'counter' | 'break' | 'execute' | 'other'
+  | 'atk'
+  | 'dmg'
+  | 'taken'
+  | 'final'
+  | 'skillBonus'
+  | 'crit'
+  | 'multiHit'
+  | 'counter'
+  | 'break'
+  | 'execute'
+  | 'defence'
+  | 'other'
 
 /**
  * One effect behind a step.

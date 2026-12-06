@@ -10,11 +10,13 @@ export const STEP_NAME: Record<StepKind, string> = {
   dmg: '傷害加成',
   taken: '目標受到傷害',
   final: '最終傷害',
+  skillBonus: '技能額外倍率',
   crit: '爆擊',
   multiHit: '多段',
   counter: '反擊',
   break: '破防',
   execute: '處決',
+  defence: '目標防禦',
   other: '協同加成',
 }
 
