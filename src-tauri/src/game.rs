@@ -3,11 +3,16 @@
 //!
 //! - `<dir>/game.pb`: one line with [`mmk_core::gamedata::version`], then the contract's `GameData`.
 //! - `<dir>/icons/<skill|job>/<name>.png`.
+use crate::{log, tracker, web};
 use mmk_proto::Message;
 use mmk_proto::v1;
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use tauri::AppHandle;
 
 const FILE: &str = "game.pb";
 
@@ -103,6 +108,49 @@ pub struct Game {
 impl From<v1::GameData> for Game {
     fn from(data: v1::GameData) -> Self {
         Self { names: GameNames::from(&data), data }
+    }
+}
+
+// ---------- in the app ----------
+
+pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: PathBuf, icons: Arc<AtomicBool>, enc: Arc<Mutex<tracker::Tracker>>) {
+    std::thread::spawn(move || {
+        let Some(root) = mmk_core::gamedata::find_install() else { return };
+        match load(&root, &dir) {
+            Ok(g) => {
+                {
+                    let mut e = enc.lock();
+                    e.fields = g.field_zones.iter().copied().collect();
+                    e.set_game(&g);
+                }
+                let _ = slot.set(Arc::new(Game::from(g)));
+                web::emit(&app, "names", ());
+            }
+            Err(e) => log::warn(format_args!("game data: {e}")),
+        }
+        // A one-off copy per client update.
+        if extract_icons(&root, &dir).is_ok() {
+            icons.store(true, Ordering::Relaxed);
+            web::emit(&app, "icons", ());
+        }
+    });
+}
+
+/// Where the game data is cached, icons included ([`game`]); set once at start.
+pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// `<skill|job>/<name>.png` from the icon cache.
+pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
+    let path = path.trim_start_matches('/');
+    let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
+    ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
+}
+
+/// icon://localhost/<skill|job>/<name>.png, from the icon cache.
+pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
+    match icon_bytes(path) {
+        Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),
+        None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
     }
 }
 
