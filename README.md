@@ -30,6 +30,7 @@ npm run types      # regenerate src/types.ts from the Rust types (CI checks it i
 ## Layout
 - `src/` — UI: Vue 3 + TypeScript, Pinia stores, Vue Router (Vite). `src/dev/mock.ts` stands in for the backend in a normal browser during `npm run dev:ui`.
 - `src-tauri/` — Tauri app (capture thread, UI events, settings, history, remote view, self-update).
+- `proto/` — `mmk-proto`: the contract between the app and its decoder (protobuf, `proto/mmk.proto`). Being phased in: see the boundary redesign.
 - `mmk-core` (private) — capture, decoding and DPS aggregation, and the `mmk-cli` command line.
 
 ## Release
