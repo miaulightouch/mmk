@@ -172,8 +172,9 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
 
 <template>
   <div flex flex-col min-h-0 class="@container">
-    <div flex flex-col gap-1.5 px-2 pb-1.5 text-xs>
-      <div flex items-center gap-1.5>
+    <!-- Sideways on a phone, the search and the filters share a line to leave room for rows. -->
+    <div flex flex-col gap-1.5 px-2 pb-1.5 text-xs class="short:(flex-row flex-wrap items-center pt-1.5)">
+      <div flex items-center gap-1.5 class="short:(flex-1 min-w-48)">
         <input v-model="query" type="search" class="field" flex-1 min-w-0 py-0.5 placeholder="搜尋名字、職業或召喚物" aria-label="搜尋名字、職業或召喚物" />
         <Select v-if="jobs.length > 2" v-model="job" :options="jobs" label="職業" shrink-0 py-0.5 text-xs />
       </div>
