@@ -233,6 +233,89 @@ export type HitView = {
   skill: number
   amount: number
   crit: boolean
+  /**
+   * What the game marked the hit with: "crit", "break", "broken", "breakExtended", "killed", "multiHit",
+   * "doubleHit", "powerful", "rapid", "counter", "dot", and its element ("ice", "fire", …).
+   */
+  tags: Array<string>
+  /**
+   * Damage a shield took instead (not in `amount`).
+   */
+  absorbed: number
+  /**
+   * The hit worked out from table values ([crate::calc]): none when what it needs is not known.
+   */
+  calc: HitCalc | null
+}
+
+export type HitCalc = {
+  /**
+   * The attacker's attack power when they came into view.
+   */
+  attack: number
+  /**
+   * Skill coefficient, and its enhancement multiplier.
+   */
+  coef: number
+  enhance: number
+  /**
+   * attack × coef × enhance.
+   */
+  base: number
+  steps: Array<CalcStep>
+  /**
+   * base × every step's factor.
+   */
+  predicted: number
+  /**
+   * The target's own factor (defence and what else is not known): the median of actual / predicted over
+   * our hits on that kind of monster in this fight, kills left out. Inferred.
+   */
+  target: number | null
+  /**
+   * actual / (predicted × target): what is left, the game's ±variance included.
+   */
+  rest: number
+  /**
+   * Known gaps, in words.
+   */
+  missing: Array<string>
+}
+
+export type CalcStep = {
+  kind: StepKind
+  factor: number
+  /**
+   * From fitted constants or an assumed rule, not from the tables.
+   */
+  inferred: boolean
+  sources: Array<CalcSource>
+}
+
+export type StepKind =
+  'atk' | 'dmg' | 'taken' | 'final' | 'crit' | 'multiHit' | 'counter' | 'break' | 'execute' | 'other'
+
+/**
+ * One effect behind a step.
+ */
+export type CalcSource = {
+  /**
+   * Buff table key (0: none).
+   */
+  key: number
+  /**
+   * A skill that puts it on.
+   */
+  skill: number | null
+  stacks: number
+  /**
+   * What it adds (per stack × stacks).
+   */
+  value: number
+  /**
+   * On the target rather than on the attacker.
+   */
+  onTarget: boolean
 }
 
 /**

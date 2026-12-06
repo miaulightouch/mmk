@@ -823,7 +823,7 @@ mod tests {
     }
 
     fn dmg(src: u64, amount: u64) -> Msg {
-        Msg::Damage(Damage { src, dst: 9, amount, flags_a: 0, flags_b: 0 })
+        Msg::Damage(Damage { src, dst: 9, amount, flags_a: 0, flags_b: 0, ..Default::default() })
     }
 
     /// Feeds messages as the engine does, handing what is recorded to `h`.
@@ -911,7 +911,7 @@ mod tests {
         // but a skill use: hits on us are not shown.
         let hp = |hp| Msg::Hp(mmk_core::msg::Hp { id: 9, hp });
         let late = (t(3_000_000), Msg::Cast { src: 1, skill: 7 });
-        let on_us = (t(4_000_000), Msg::Damage(Damage { src: 9, dst: 1, amount: 50, flags_a: 0, flags_b: 0 }));
+        let on_us = (t(4_000_000), Msg::Damage(Damage { src: 9, dst: 1, amount: 50, flags_a: 0, flags_b: 0, ..Default::default() }));
         let me = (t(0), Msg::Player(Player { id: 1, name: "a".into(), job: None }));
         feed(&h, &mut enc, &[me, (t(0), dmg(1, 10)), (t(500_000), dmg(1, 20)), (t(1_200_000), dmg(1, 30)), late, on_us, (t(5_000_000), hp(100)), (t(20_000_000), hp(90)), (t(60_000_000), dmg(1, 5))]);
         h.wait();

@@ -43,6 +43,8 @@ fn write_e2e_fixtures() {
         }
     }
     let h = History::open(dir.clone(), 100_000);
+    // The game's tables, when the client is installed here: hits are worked out with them.
+    let names = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok());
     let replays = Replays::default();
     for summary in h.summaries(vec![]) {
         let id = summary.id;
@@ -71,7 +73,7 @@ fn write_e2e_fixtures() {
                 let mut who = vec![p.id];
                 who.extend(last.actors.iter().filter(|a| a.pet.is_some_and(|(_, owner)| owner == p.id)).map(|a| a.id));
                 let set: HashSet<u64> = who.iter().copied().collect();
-                let log = mmk_core::hits::hit_log(history::playable(&path).unwrap().start, &playable.events, &set);
+                let log = mmk_core::hits::hit_log(history::playable(&path).unwrap().start, &playable.events, &set, names.as_ref());
                 json!({ "who": who, "log": log })
             })
             .collect();
