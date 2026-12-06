@@ -736,6 +736,12 @@ fn web_arg(args: &[String]) -> Option<bool> {
     }
 }
 
+/// `MMK.exe --quit`: the MMK already running quits, as from the tray's 結束 (the fight in progress is kept).
+/// For replacing the exe with a new build.
+fn quit_arg(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--quit")
+}
+
 fn set_web_enabled(app: &AppHandle, on: bool) {
     let st = app.state::<App>();
     let c = {
@@ -764,6 +770,11 @@ pub fn run() {
         // When it was closed to the tray, the window is made again, outside the message handler the
         // plugin calls this from.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if quit_arg(&args) {
+                log::info(format_args!("quitting: asked from the command line"));
+                app.exit(0);
+                return;
+            }
             if let Some(on) = web_arg(&args) {
                 set_web_enabled(app, on);
                 return;
@@ -775,8 +786,9 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(WINDOW_STATE).build())
         .register_uri_scheme_protocol("icon", |_, req| icon_response(req.uri().path()))
         .setup(|app| {
-            // `--web on|off` is for an MMK already running; with none, there is nothing to turn on or off.
-            if web_arg(&std::env::args().collect::<Vec<_>>()).is_some() {
+            // `--web on|off` and `--quit` are for an MMK already running; with none, there is nothing to do.
+            let args: Vec<String> = std::env::args().collect();
+            if web_arg(&args).is_some() || quit_arg(&args) {
                 std::process::exit(0);
             }
             let (config_dir, data_dir) = data_dirs(app.handle())?;
@@ -880,6 +892,14 @@ mod tests {
         assert_eq!(a(&["MMK.exe", "--web"]), None);
         assert_eq!(a(&["MMK.exe", "--web", "x"]), None);
         assert_eq!(a(&["MMK.exe"]), None);
+    }
+
+    #[test]
+    fn quit_arg_is_the_flag_alone() {
+        let a = |v: &[&str]| quit_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(a(&["MMK.exe", "--quit"]));
+        assert!(!a(&["MMK.exe"]));
+        assert!(!a(&["MMK.exe", "--web", "off"]));
     }
 
     fn dir(name: &str) -> PathBuf {
