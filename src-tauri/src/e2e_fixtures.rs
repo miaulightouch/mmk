@@ -27,10 +27,12 @@ const FRAME_EVERY: f64 = 2.0;
 const HIT_PLAYERS: usize = 5;
 
 /// The fights of a capture file (pcap) saved as the app saves them, with this version's decoder: for a fixture
-/// from a capture made before a fight's records held what is wanted. Open-world fights are kept too.
+/// from a capture made before a fight's records held what is wanted, or to make a history again from captures
+/// (run once per capture, oldest first, into the same folder). Open-world fights are kept unless
+/// MMK_RECORD_FIELDS=0, as the app's default leaves them out.
 ///
 /// ```text
-/// MMK_PCAP=<file.pcap> MMK_RECORD_OUT=<folder> [MMK_FIRST_ID=<n>] \
+/// MMK_PCAP=<file.pcap> MMK_RECORD_OUT=<folder> [MMK_FIRST_ID=<n>] [MMK_RECORD_FIELDS=0] \
 ///   cargo test -p mmk --lib -- --ignored --exact e2e_fixtures::record_pcap
 /// ```
 #[test]
@@ -45,7 +47,7 @@ fn record_pcap() {
     if let Some(n) = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok()) {
         enc.set_dots(&n.dots);
     }
-    enc.record_fields = true;
+    enc.record_fields = std::env::var("MMK_RECORD_FIELDS").map_or(true, |v| v != "0");
     // Numbered from MMK_FIRST_ID when given (fixture ids must not clash).
     enc.number_from(std::env::var("MMK_FIRST_ID").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| h.next_id()));
     enc.set_recording(true);
@@ -62,9 +64,13 @@ fn record_pcap() {
                 enc.handle(ev.ts, Some(ev.flow), &m);
             }
         }
+        let named = enc.take_named();
         let outs = enc.take_records();
         if !outs.is_empty() {
             h.record(History::pending(outs, &enc));
+        }
+        if !named.is_empty() {
+            h.name_self(named);
         }
     }
     enc.split();
