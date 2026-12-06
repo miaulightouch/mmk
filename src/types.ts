@@ -554,7 +554,7 @@ export type AccessUrl = {
 export type DeviceInfo = { name: string; description: string }
 
 /**
- * Serialized as the UI reads it (`game_names`); `fields` is the app's own.
+ * Names as the UI reads them (`game_names`).
  */
 export type GameNames = {
   skills: { [key in number]: string }
@@ -571,11 +571,11 @@ export type GameNames = {
    */
   slots: { [key in number]: string }
   /**
-   * Icon name ([crate::icons]) by skill key.
+   * Icon name (`icon://localhost/skill/<name>.png`) by skill key.
    */
   skillIcons: { [key in number]: string }
   /**
-   * Icon name ([crate::icons]) by combat job key.
+   * Icon name (`icon://localhost/job/<name>.png`) by combat job key.
    */
   jobIcons: { [key in number]: string }
   /**

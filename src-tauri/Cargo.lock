@@ -2289,6 +2289,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "mmk-core",
  "mmk-meter",
+ "mmk-proto",
  "parking_lot",
  "qrcode",
  "rustls-pki-types",

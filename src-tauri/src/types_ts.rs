@@ -4,12 +4,12 @@ use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
 use crate::engine::{State, Status};
+use crate::game::GameNames;
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
 use crate::{CloseAction, Config as AppConfig, DeviceInfo, LimitBy, Prefs};
-use mmk_core::gamedata::Names as GameNames;
 use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
 use mmk_meter::view::{ActorKind, ActorSeries, ActorView, EncounterSummary, MeterView, SkillSeries, SkillView, TimelineDetail};

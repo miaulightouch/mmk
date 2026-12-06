@@ -2,6 +2,7 @@ mod commands;
 #[cfg(test)]
 mod e2e_fixtures;
 mod engine;
+mod game;
 mod history;
 mod log;
 mod replay;
@@ -16,7 +17,6 @@ mod web;
 
 use engine::{EncounterSummary, Engine, Keep, Recording, Source, Status};
 use mmk_core::capture;
-use mmk_core::gamedata::Names;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -232,7 +232,8 @@ struct App {
     engine: Engine,
     /// `captures` in the data folder: where recordings go unless `Config::capture_dir` names another.
     default_captures_dir: PathBuf,
-    names: Arc<OnceLock<Arc<Names>>>,
+    /// The game client's data, once read ([`game`]).
+    game: Arc<OnceLock<Arc<game::Game>>>,
     icons: Arc<AtomicBool>,
     config: Mutex<Config>,
     config_path: PathBuf,
@@ -573,9 +574,9 @@ fn export_encounter(app: AppHandle, state: State<'_, App>, id: u32) -> Result<St
 /// Returns the file's path.
 #[tauri::command]
 fn export_record(app: AppHandle, state: State<'_, App>, id: u32, anonymize: bool) -> Result<String, String> {
-    let names = state.names.get().cloned();
+    let game = state.game.get().cloned();
     let own: Vec<String> = state.config.lock().prefs.as_ref().map_or(vec![], |p| p.self_names.clone());
-    let label = |job: Option<u32>| job.and_then(|j| names.as_ref()?.jobs.get(&j).cloned()).unwrap_or_else(|| "玩家".into());
+    let label = |job: Option<u32>| job.and_then(|j| game.as_ref()?.data.jobs.get(&j).cloned()).unwrap_or_else(|| "玩家".into());
     let keep = |name: &str| own.iter().any(|n| n == name);
     let data = state.engine.history.export_record(id, anonymize.then_some((&label as &dyn Fn(Option<u32>) -> String, &keep as &dyn Fn(&str) -> bool)))?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
@@ -608,11 +609,10 @@ async fn encounter_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result
     let path = state.engine.history.path(id).ok_or("戰鬥存檔後才有逐擊資料")?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
     // Hits are worked out once the game's tables are read.
-    let names = state.names.get().cloned();
+    let game = state.game.get().cloned();
     tauri::async_runtime::spawn_blocking(move || {
         let p = history::playable(&path)?;
-        let game = names.map(|n| n.to_proto());
-        mmk_meter::hits::hit_log(&p.snapshot, &p.events, p.idle, &who, game.as_ref())
+        mmk_meter::hits::hit_log(&p.snapshot, &p.events, p.idle, &who, game.as_ref().map(|g| &g.data))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -658,40 +658,41 @@ fn tailscale_installed() -> bool {
 
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
-fn game_names(state: State<'_, App>) -> Option<Arc<Names>> {
-    state.names.get().cloned()
+fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
+    state.game.get().map(|g| g.names.clone())
 }
 
-fn load_names(app: AppHandle, slot: Arc<OnceLock<Arc<Names>>>, icons: Arc<AtomicBool>, enc: Arc<Mutex<tracker::Tracker>>) {
+fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<game::Game>>>, dir: PathBuf, icons: Arc<AtomicBool>, enc: Arc<Mutex<tracker::Tracker>>) {
     std::thread::spawn(move || {
         let Some(root) = mmk_core::gamedata::find_install() else { return };
-        if let Ok(n) = mmk_core::gamedata::load_cached(&root, &mmk_core::gamedata::default_cache()) {
-            {
-                let mut e = enc.lock();
-                e.fields = n.fields.keys().copied().collect();
-                e.set_dots(&n.dots);
+        match game::load(&root, &dir) {
+            Ok(g) => {
+                {
+                    let mut e = enc.lock();
+                    e.fields = g.field_zones.iter().copied().collect();
+                    e.set_game(&g);
+                }
+                let _ = slot.set(Arc::new(game::Game::from(g)));
+                web::emit(&app, "names", ());
             }
-            let clash = n.id_clashes();
-            if !clash.is_empty() {
-                log::warn(format_args!("names: table keys clash with made-up skill ids: {clash:?}"));
-            }
-            let _ = slot.set(Arc::new(n));
-            web::emit(&app, "names", ());
+            Err(e) => log::warn(format_args!("game data: {e}")),
         }
-        // A one-off copy per client update; few threads, since the game is likely running.
-        let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 4).clamp(2, 4));
-        if mmk_core::icons::extract(&root, &mmk_core::icons::default_dir(), threads).is_ok() {
+        // A one-off copy per client update.
+        if game::extract_icons(&root, &dir).is_ok() {
             icons.store(true, Ordering::Relaxed);
             web::emit(&app, "icons", ());
         }
     });
 }
 
+/// Where the game data is cached, icons included ([`game`]); set once at start.
+static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 /// `<skill|job>/<name>.png` from the icon cache.
 fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
-    ok.then(|| std::fs::read(mmk_core::icons::default_dir().join(path)).ok()).flatten()
+    ok.then(|| std::fs::read(game::icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
 }
 
 /// icon://localhost/<skill|job>/<name>.png, from the icon cache.
@@ -829,7 +830,7 @@ pub fn run() {
             }
             app.manage(web::Hub::new());
             let web = (config.web_enabled, config.web_port, config.web_key.clone(), config.web_tailscale);
-            let names = Arc::new(OnceLock::new());
+            let game = Arc::new(OnceLock::new());
             let icons = Arc::new(AtomicBool::new(false));
             let default_captures_dir = data_dir.join("captures");
             let history = history::History::open(data_dir.join("fights"), config.history_days);
@@ -838,10 +839,11 @@ pub fn run() {
             engine.tracker.lock().record_fields = config.record_fields;
             engine.step_ms.store(step_ms(config.chart_step), Ordering::Relaxed);
             engine.chart_actors.store(config.chart_actors, Ordering::Relaxed);
-            load_names(app.handle().clone(), names.clone(), icons.clone(), engine.tracker.clone());
+            let game_dir = GAME_DIR.get_or_init(|| app.path().app_cache_dir().unwrap_or_else(|_| data_dir.clone()).join("game")).clone();
+            load_game(app.handle().clone(), game.clone(), game_dir, icons.clone(), engine.tracker.clone());
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
-            let st = App { engine, default_captures_dir, names, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };
+            let st = App { engine, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
             web::apply(app.handle(), web.0, web.1, &web.2, web.3);
