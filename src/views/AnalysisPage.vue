@@ -241,7 +241,8 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
         <RosterTable v-model:focus="whoId" v-model:compare="compareIds" v-model:fold="fold" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" />
       </section>
 
-      <TabsRoot v-model="tab" flex flex-col gap-1.5 min-w-0 class="@4xl:(col-span-3 min-h-0 overflow-auto)">
+      <!-- Its parts keep their height (shrink-0) and the column scrolls: a long tab would otherwise squeeze the tabs away. -->
+      <TabsRoot v-model="tab" flex flex-col gap-1.5 min-w-0 class="@4xl:(col-span-3 min-h-0 overflow-auto) [&>*]:shrink-0">
         <section class="card" flex flex-col gap-1 p-1.5>
           <h2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 min-w-0 text-sm>
             <i v-if="who" shrink-0 size-2.5 rounded-full :style="{ background: who.color }"></i>

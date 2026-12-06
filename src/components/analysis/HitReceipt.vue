@@ -40,7 +40,7 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
         </p>
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
-            <span text-good shrink-0>{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
+            <span shrink-0 :class="x.value < 0 ? 'text-bad' : 'text-good'">{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
             <span font-sans min-w-0 truncate text-text>{{ x.key ? names.buffName(x.key) : '—' }}</span>
             <span v-if="x.stacks > 1" shrink-0 text-muted>{{ x.stacks }} 層</span>
             <span v-if="x.skill !== null" font-sans shrink-0 text-muted truncate>← {{ names.skillName(x.skill) }}</span>
