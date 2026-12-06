@@ -14,7 +14,7 @@ export const useAppStore = defineStore('app', () => {
   async function saveConfig(next: Config) {
     const prev = config.value
     const live = status.value.state === 'live'
-    const keys = ['device', 'deviceManual', 'port', 'saveCaptures', 'captureLimitBy', 'captureDays', 'captureCount'] as const
+    const keys = ['device', 'deviceManual', 'port', 'saveCaptures', 'captureLimitBy', 'captureDays', 'captureCount', 'captureDir'] as const
     const restart = live && keys.some((k) => next[k] !== prev?.[k])
     await api.setConfig(next)
     config.value = next

@@ -12,7 +12,7 @@ export function createMock(): Backend {
   const handlers: Record<string, ((p: unknown) => void)[]> = {}
   const emit = (name: string, payload: unknown) => (handlers[name] || []).forEach((h) => h(payload))
   // What this stand-in starts with; the app's own defaults are in src-tauri/src/lib.rs (Config::default).
-  let config: Config = { device: 'mock', deviceDescription: 'Mock NIC', deviceManual: false, port: 16000, idleSecs: 20, chartStep: 1, chartActors: 6, gpuAcceleration: false, historyDays: 30, throttleUi: true, recordFields: false, saveCaptures: false, captureLimitBy: 'days', captureDays: 7, captureCount: 200, webEnabled: false, webPort: 16800, webKey: '', webTailscale: false, closeAction: 'tray', startInTray: false, prefs: null }
+  let config: Config = { device: 'mock', deviceDescription: 'Mock NIC', deviceManual: false, port: 16000, idleSecs: 20, chartStep: 1, chartActors: 6, gpuAcceleration: false, historyDays: 30, throttleUi: true, recordFields: false, saveCaptures: false, captureLimitBy: 'days', captureDays: 7, captureCount: 200, captureDir: '', webEnabled: false, webPort: 16800, webKey: '', webTailscale: false, closeAction: 'tray', startInTray: false, prefs: null }
   let last: MeterView | null = null
   let history: EncounterSummary[] = []
   let playing = false

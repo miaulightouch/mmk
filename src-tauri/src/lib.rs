@@ -55,6 +55,9 @@ pub struct Config {
     pub capture_limit_by: LimitBy,
     pub capture_days: u32,
     pub capture_count: u32,
+    /// Folder recordings are saved to (an absolute path); empty: `captures` in the data folder. Older
+    /// recordings in it are deleted as `capture_limit_by` says, so it should hold recordings only.
+    pub capture_dir: String,
 
     /// Serve the meter to other devices (see `web`).
     pub web_enabled: bool,
@@ -135,6 +138,7 @@ impl Default for Config {
             capture_limit_by: LimitBy::Days,
             capture_days: 7,
             capture_count: 200,
+            capture_dir: String::new(),
             web_enabled: false,
             web_port: 16800,
             web_tailscale: false,
@@ -197,7 +201,7 @@ fn step_ms(step: f64) -> u32 {
 }
 
 impl Config {
-    /// Every number within the range the settings page allows.
+    /// Every number within the range the settings page allows; a recordings folder that is not an absolute path left out.
     fn clamped(mut self) -> Self {
         self.port = self.port.max(1);
         self.idle_secs = if self.idle_secs.is_finite() { self.idle_secs.clamp(1.0, 600.0) } else { 20.0 };
@@ -207,6 +211,11 @@ impl Config {
         self.capture_days = self.capture_days.clamp(1, 365);
         self.capture_count = self.capture_count.clamp(1, 10_000);
         self.web_port = self.web_port.max(1024);
+        // A relative path would depend on where MMK was started from.
+        self.capture_dir = self.capture_dir.trim().to_string();
+        if !Path::new(&self.capture_dir).is_absolute() {
+            self.capture_dir.clear();
+        }
         self
     }
 
@@ -220,7 +229,8 @@ impl Config {
 
 struct App {
     engine: Engine,
-    captures_dir: PathBuf,
+    /// `captures` in the data folder: where recordings go unless `Config::capture_dir` names another.
+    default_captures_dir: PathBuf,
     names: Arc<OnceLock<Arc<Names>>>,
     icons: Arc<AtomicBool>,
     config: Mutex<Config>,
@@ -229,6 +239,14 @@ struct App {
     gpu: bool,
     /// Saved fights viewers are playing again.
     replays: replay::Replays,
+}
+
+impl App {
+    /// The folder recordings are saved to now.
+    fn captures_dir(&self) -> PathBuf {
+        let c = self.config.lock();
+        if c.capture_dir.is_empty() { self.default_captures_dir.clone() } else { PathBuf::from(&c.capture_dir) }
+    }
 }
 
 fn save_config(app: &App) -> Result<(), String> {
@@ -292,8 +310,9 @@ async fn detect_devices(state: State<'_, App>) -> Result<Vec<DeviceInfo>, String
 /// Open the folder recordings are saved to.
 #[tauri::command]
 fn open_captures_dir(state: State<'_, App>) -> Result<(), String> {
-    std::fs::create_dir_all(&state.captures_dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer").arg(&state.captures_dir).spawn().map_err(|e| e.to_string())?;
+    let dir = state.captures_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -301,7 +320,7 @@ fn open_captures_dir(state: State<'_, App>) -> Result<(), String> {
 /// can be found and deleted.
 #[tauri::command]
 fn has_captures(state: State<'_, App>) -> bool {
-    std::fs::read_dir(&state.captures_dir).is_ok_and(|mut d| d.next().is_some())
+    std::fs::read_dir(state.captures_dir()).is_ok_and(|mut d| d.next().is_some())
 }
 
 #[tauri::command]
@@ -420,17 +439,17 @@ struct DevReplayInfo {
     recordings: Vec<DevRecording>,
 }
 
-/// What `dev_replay` can play: the recordings in this run's recordings folder and in the usual one (when
-/// this run keeps its data elsewhere), newest first. Being there at all tells the UI this is a dev build.
+/// What `dev_replay` can play: the recordings in this run's recordings folder, in its data folder's (when
+/// recordings are saved elsewhere) and in the usual one (when this run keeps its data elsewhere), newest first. Being there at all tells the UI this is a dev build.
 #[cfg(feature = "dev")]
 #[tauri::command]
 fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplayInfo {
-    let mut dirs = vec![state.captures_dir.clone()];
+    let mut dirs = vec![state.captures_dir(), state.default_captures_dir.clone()];
     if let Ok(usual) = app.path().app_local_data_dir().map(|d| d.join("captures")) {
-        if usual != state.captures_dir {
-            dirs.push(usual);
-        }
+        dirs.push(usual);
     }
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| seen.insert(d.clone()));
     let mut recordings: Vec<DevRecording> = dirs
         .iter()
         .filter_map(|d| std::fs::read_dir(d).ok())
@@ -478,7 +497,7 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
     let device = c.device.clone().ok_or("尚未選擇網路卡")?;
     let description = c.device_description.clone().unwrap_or_else(|| device.clone());
     // Raw packets are kept in dev builds only.
-    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording { dir: st.captures_dir.clone(), keep: c.keep() });
+    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording { dir: st.captures_dir(), keep: c.keep() });
     st.engine.start(app.clone(), Source::Live { device, description, record }, c.port);
     Ok(true)
 }
@@ -810,7 +829,7 @@ pub fn run() {
             let web = (config.web_enabled, config.web_port, config.web_key.clone(), config.web_tailscale);
             let names = Arc::new(OnceLock::new());
             let icons = Arc::new(AtomicBool::new(false));
-            let captures_dir = data_dir.join("captures");
+            let default_captures_dir = data_dir.join("captures");
             let history = history::History::open(data_dir.join("fights"), config.history_days);
             let engine = Engine::new(config.idle_secs, history, data_dir.join("world.json"));
             engine.throttle.store(config.throttle_ui, Ordering::Relaxed);
@@ -820,7 +839,7 @@ pub fn run() {
             load_names(app.handle().clone(), names.clone(), icons.clone(), engine.encounters.clone());
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
-            let st = App { engine, captures_dir, names, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };
+            let st = App { engine, default_captures_dir, names, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
             web::apply(app.handle(), web.0, web.1, &web.2, web.3);
@@ -959,6 +978,19 @@ mod tests {
         assert!(c.start_in_tray);
         std::fs::write(&p, r#"{"closeAction": "minimize"}"#).unwrap();
         assert_eq!(load_config(&p).close_action, CloseAction::Tray);
+    }
+
+    #[test]
+    fn recordings_go_to_an_absolute_folder_only() {
+        let c = |d: &str| Config { capture_dir: d.into(), ..Config::default() }.clamped().capture_dir;
+        assert_eq!(c(""), "");
+        assert_eq!(c("captures"), "", "relative");
+        let abs = std::env::temp_dir().join("mmk-captures").display().to_string();
+        assert_eq!(c(&format!("  {abs} ")), abs);
+        // Older settings files: the data folder's.
+        let p = dir("capture-dir").join("config.json");
+        std::fs::write(&p, r#"{"saveCaptures": true}"#).unwrap();
+        assert_eq!(load_config(&p).capture_dir, "");
     }
 
     #[test]

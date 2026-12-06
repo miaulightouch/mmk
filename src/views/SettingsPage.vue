@@ -139,6 +139,7 @@ async function save() {
       recordFields: !!cfg.recordFields,
       captureDays: atLeast1(cfg.captureDays, c.captureDays),
       captureCount: atLeast1(cfg.captureCount, c.captureCount),
+      captureDir: (cfg.captureDir ?? '').trim(),
       webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
       prefs: c.prefs ?? null,
     })
@@ -365,6 +366,20 @@ onMounted(async () => {
                       :disabled="!form.saveCaptures"
                     />
                     <NumberField v-else v-model="form.captureCount" unit="份" :min="1" :max="10000" label="保留份數" :disabled="!form.saveCaptures" />
+                  </SettingRow>
+                  <SettingRow title="錄檔存放位置" hint="完整路徑；留空存在資料夾內的 captures。資料夾內超出保留範圍的 .pcap 會被刪除，請用專用資料夾。" :off="!form.saveCaptures" below>
+                    <input
+                      v-model="form.captureDir"
+                      class="field"
+                      w-80
+                      max-sm:basis-full
+                      font-mono
+                      type="text"
+                      spellcheck="false"
+                      placeholder="（預設）"
+                      :disabled="!form.saveCaptures"
+                      aria-label="錄檔存放位置"
+                    />
                   </SettingRow>
                 </template>
                 <SettingRow v-if="dev || hasCaptures" title="錄檔資料夾" :hint="dev ? '' : '先前保存的封包錄檔，含帳號資料；不需要可以開啟資料夾刪除。'">
