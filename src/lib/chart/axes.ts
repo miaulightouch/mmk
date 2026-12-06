@@ -47,11 +47,11 @@ export function drawBreaks(ctx: CanvasRenderingContext2D, breaks: [number, unkno
   ctx.fillStyle = t.bad
   ctx.lineWidth = 1
   ctx.setLineDash([3, 3])
-  ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
   ctx.font = t.uiFont
   // 破 once per cluster: not where it would overlap the last one.
   const w = ctx.measureText('破').width + 4
+  // Right of its line, or left of it where it would run past the plot's right edge.
   let last = -Infinity
   for (const [s] of breaks) {
     if (s < from - 1 || s > to + 1) continue
@@ -61,7 +61,9 @@ export function drawBreaks(ctx: CanvasRenderingContext2D, breaks: [number, unkno
     ctx.lineTo(x, p.top + p.height)
     ctx.stroke()
     if (x - last < w) continue
-    ctx.fillText('破', x + 2, p.top)
+    const flip = x + w > p.right
+    ctx.textAlign = flip ? 'right' : 'left'
+    ctx.fillText('破', flip ? x - 2 : x + 2, p.top)
     last = x
   }
   ctx.setLineDash([])
