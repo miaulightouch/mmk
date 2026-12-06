@@ -2,6 +2,7 @@
 import { onMounted, useTemplateRef } from 'vue'
 import HistoryDialog from '@/components/HistoryDialog.vue'
 import ReplayBar from '@/components/ReplayBar.vue'
+import SideNav from '@/components/SideNav.vue'
 import TopBar from '@/components/TopBar.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import WebAccessDialog from '@/components/WebAccessDialog.vue'
@@ -28,7 +29,10 @@ onMounted(async () => {
 
 <template>
   <TopBar @web="web?.open()" @history="history?.open()" />
-  <RouterView />
+  <div class="body">
+    <SideNav />
+    <RouterView />
+  </div>
   <ReplayBar />
   <StatusBar />
   <WebAccessDialog ref="web" />

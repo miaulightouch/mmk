@@ -6,8 +6,23 @@ html, body { height: 100%; }
 body {
   @apply bg-bg text-text text-sm font-sans select-none overflow-hidden;
 }
-/* Top bar, the page, status bar. */
+/* Top bar, the side menu and the page, replay bar, status bar. */
 #app { height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); }
+#app > .body { display: flex; min-height: 0; min-width: 0; }
+#app > .body > .page { flex: 1; min-width: 0; }
+
+/* The side menu's drawer on a phone (components/SideNav.vue): it slides in from the left, clear of the notch and the home bar. */
+.drawer { padding-left: env(safe-area-inset-left); width: calc(16.5rem + env(safe-area-inset-left)); }
+.drawer-head { box-sizing: content-box; padding-top: env(safe-area-inset-top); }
+.drawer-foot { padding-bottom: max(calc(var(--spacing) * 2), env(safe-area-inset-bottom)); }
+.drawer[data-state='open'] { animation: drawer-in 0.2s ease-out; }
+.drawer[data-state='closed'] { animation: drawer-out 0.15s ease-in; }
+.drawer-scrim[data-state='open'] { animation: fade-in 0.2s ease-out; }
+.drawer-scrim[data-state='closed'] { animation: fade-in 0.15s ease-in reverse; }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+@keyframes drawer-out { to { transform: translateX(-100%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer-scrim { animation: none !important; } }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { @apply bg-hover rounded-lg; border: 2px solid var(--colors-panel); }
