@@ -3,7 +3,7 @@
 // works on their positions, as Reka gives the empty string a meaning of its own. The open list is as wide as
 // its longest option (at least the field), up to the window less a margin; past that, an option is cut short with ….
 import { computed } from 'vue'
-import { SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal, SelectRoot, SelectTrigger, SelectValue, SelectViewport } from 'reka-ui'
+import { SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal, SelectRoot, SelectScrollDownButton, SelectScrollUpButton, SelectTrigger, SelectValue, SelectViewport } from 'reka-ui'
 import Icon from '@/components/Icon.vue'
 
 defineOptions({ inheritAttrs: false })
@@ -29,6 +29,8 @@ const index = computed({
     if (o) model.value = o.value
   },
 })
+
+const SCROLL = 'flex items-center justify-center h-5 text-muted cursor-default'
 </script>
 
 <template>
@@ -55,6 +57,8 @@ const index = computed({
         :class="{ 'font-mono': mono }"
         style="min-width: var(--reka-select-trigger-width); max-width: var(--reka-select-content-available-width); max-height: min(20rem, var(--reka-select-content-available-height))"
       >
+        <!-- Shown only while there is more that way: a list cut off near an option's edge doesn't look like it scrolls. -->
+        <SelectScrollUpButton :class="SCROLL"><Icon name="chevron" :size="12" rotate-180 /></SelectScrollUpButton>
         <SelectViewport p-1>
           <SelectItem
             v-for="(o, i) in options"
@@ -68,6 +72,7 @@ const index = computed({
             <SelectItemIndicator absolute right-1.5><Icon name="check" :size="12" /></SelectItemIndicator>
           </SelectItem>
         </SelectViewport>
+        <SelectScrollDownButton :class="SCROLL"><Icon name="chevron" :size="12" /></SelectScrollDownButton>
       </SelectContent>
     </SelectPortal>
   </SelectRoot>
