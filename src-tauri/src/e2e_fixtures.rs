@@ -54,16 +54,19 @@ fn record_pcap() {
     enc.number_from(std::env::var("MMK_FIRST_ID").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| h.next_id()));
     enc.set_recording(true);
     let mut evs = vec![];
-    let mut last = f64::NEG_INFINITY;
+    // Where the files before ended: a file's packets up to there were read already.
+    let mut done = f64::NEG_INFINITY;
     for pcap in &pcaps {
         let mut r = pcapfile::Reader::new(std::io::BufReader::new(std::fs::File::open(pcap).unwrap())).unwrap();
         // Each file is a capture of its own: connections already open are taken up as the app does when it starts.
         let mut dec = Decoder::new(mmk_core::GAME_PORT);
+        let mut end = done;
         while let Some((ts, data)) = r.next_packet().unwrap() {
-            if ts <= last {
+            // Within a file every packet is read: times can repeat, or step back a little.
+            if ts <= done {
                 continue;
             }
-            last = ts;
+            end = end.max(ts);
             dec.push_ethernet(ts, &data, &mut evs);
             for f in dec.take_joined() {
                 enc.joined(ts, f);
@@ -82,6 +85,7 @@ fn record_pcap() {
                 h.name_self(named);
             }
         }
+        done = end;
     }
     enc.split();
     let outs = enc.take_records();
