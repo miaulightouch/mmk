@@ -17,10 +17,14 @@ export function keepAwake() {
 
   async function on(byTap: boolean) {
     if (document.visibilityState !== 'visible') return
-    if (lock && !lock.released) return
+    // A lock taken without a tap (on load or on return) may be granted and still not keep the screen on in an
+    // iPhone's home-screen app: the first tap takes it again from within the tap.
+    if (lock && !lock.released && !(byTap && !tapped)) return
     if ('wakeLock' in navigator) {
       try {
+        const old = lock
         lock = await navigator.wakeLock.request('screen')
+        void old?.release().catch(() => {})
         if (byTap) tapped = true
         // Safari grants the lock only from a tap: the video kept the screen on until then.
         video?.pause()
