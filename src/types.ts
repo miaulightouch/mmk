@@ -292,6 +292,9 @@ export type CalcStep = {
   sources: Array<CalcSource>
 }
 
+/**
+ * In the order steps are listed.
+ */
 export type StepKind =
   'atk' | 'dmg' | 'taken' | 'final' | 'crit' | 'multiHit' | 'counter' | 'break' | 'execute' | 'other'
 
