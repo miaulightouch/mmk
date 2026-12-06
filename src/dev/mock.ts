@@ -163,7 +163,7 @@ export function createMock(): Backend {
               for (let k = 0; k < n; k++) {
                 const t = Math.round(((i + (k + 0.5) / n) * d.step) * 1000) / 1000
                 const crit = (i * 31 + k * 7 + sk.id) % 5 === 0
-                hits.push({ t, seq: 0, src: a.id, dst: 9000, skill: sk.id, amount: Math.round((dmg / n) * (crit ? 1.6 : 0.85)), crit })
+                hits.push({ t, seq: 0, src: a.id, dst: 9000, skill: sk.id, amount: Math.round((dmg / n) * (crit ? 1.6 : 0.85)), crit, tags: [], absorbed: 0, calc: null })
               }
       hits.sort((x, y) => x.t - y.t)
       // Events in order: each hit a place, its stack change just before it.

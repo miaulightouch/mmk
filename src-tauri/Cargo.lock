@@ -2217,7 +2217,7 @@ dependencies = [
 [[package]]
 name = "mmk-core"
 version = "0.1.0"
-source = "git+ssh://git@github.com/miaulightouch/mmk-core.git?branch=main#489104ab21e6921fbc7a7517359621fcc6c99ee6"
+source = "git+ssh://git@github.com/miaulightouch/mmk-core.git?branch=main#a3209213c5c968160d89b744db4a42c83cb6bf8c"
 dependencies = [
  "anyhow",
  "brotli-decompressor 5.0.3",

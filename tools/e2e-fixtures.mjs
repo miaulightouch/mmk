@@ -89,7 +89,15 @@ for (const [, d] of fights) {
   }
   for (const a of d.detail.actors) for (const s of a.skills) used.skills.add(s.id)
   for (const h of d.hits) {
-    for (const x of h.log.hits) used.skills.add(x.skill)
+    for (const x of h.log.hits) {
+      used.skills.add(x.skill)
+      // The effects and skills a worked-out hit names.
+      for (const st of x.calc?.steps ?? [])
+        for (const s of st.sources) {
+          used.buffs.add(s.key)
+          if (s.skill != null) used.skills.add(s.skill)
+        }
+    }
     for (const e of h.log.effects) used.buffs.add(e.key)
   }
 }

@@ -26,6 +26,56 @@ const FRAME_EVERY: f64 = 2.0;
 /// Players whose hits are written (the leading ones, and ours).
 const HIT_PLAYERS: usize = 5;
 
+/// The fights of a capture file (pcap) saved as the app saves them, with this version's decoder: for a fixture
+/// from a capture made before a fight's records held what is wanted. Open-world fights are kept too.
+///
+/// ```text
+/// MMK_PCAP=<file.pcap> MMK_RECORD_OUT=<folder> [MMK_FIRST_ID=<n>] \
+///   cargo test -p mmk --lib -- --ignored --exact e2e_fixtures::record_pcap
+/// ```
+#[test]
+#[ignore]
+fn record_pcap() {
+    use mmk_core::pcapfile;
+    use mmk_core::pipeline::Decoder;
+    let pcap = PathBuf::from(std::env::var("MMK_PCAP").expect("MMK_PCAP"));
+    let out = PathBuf::from(std::env::var("MMK_RECORD_OUT").expect("MMK_RECORD_OUT"));
+    let h = History::open(out, 100_000);
+    let mut enc = mmk_core::dps::Encounters::new(20.0);
+    if let Some(n) = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok()) {
+        enc.set_dots(&n.dots);
+    }
+    enc.record_fields = true;
+    // Numbered from MMK_FIRST_ID when given (fixture ids must not clash).
+    enc.number_from(std::env::var("MMK_FIRST_ID").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| h.next_id()));
+    enc.set_recording(true);
+    let mut r = pcapfile::Reader::new(std::io::BufReader::new(std::fs::File::open(&pcap).unwrap())).unwrap();
+    let mut dec = Decoder::new(mmk_core::GAME_PORT);
+    let mut evs = vec![];
+    while let Some((ts, data)) = r.next_packet().unwrap() {
+        dec.push_ethernet(ts, &data, &mut evs);
+        for f in dec.take_joined() {
+            enc.joined(f);
+        }
+        for ev in evs.drain(..) {
+            for m in mmk_core::msg::decode(&ev.frame) {
+                enc.handle_from(ev.ts, Some(ev.flow), &m);
+            }
+        }
+        let outs = enc.take_records();
+        if !outs.is_empty() {
+            h.record(History::pending(outs, &enc));
+        }
+    }
+    enc.split();
+    let outs = enc.take_records();
+    h.record(History::pending(outs, &enc));
+    h.wait();
+    for s in h.summaries(vec![]) {
+        println!("{} {} {:.0}s {}", s.id, h.path(s.id).unwrap().display(), s.duration, s.total);
+    }
+}
+
 #[test]
 #[ignore]
 fn write_e2e_fixtures() {
@@ -43,6 +93,8 @@ fn write_e2e_fixtures() {
         }
     }
     let h = History::open(dir.clone(), 100_000);
+    // The game's tables, when the client is installed here: hits are worked out with them.
+    let names = mmk_core::gamedata::find_install().and_then(|r| mmk_core::gamedata::load(&r).ok());
     let replays = Replays::default();
     for summary in h.summaries(vec![]) {
         let id = summary.id;
@@ -71,7 +123,7 @@ fn write_e2e_fixtures() {
                 let mut who = vec![p.id];
                 who.extend(last.actors.iter().filter(|a| a.pet.is_some_and(|(_, owner)| owner == p.id)).map(|a| a.id));
                 let set: HashSet<u64> = who.iter().copied().collect();
-                let log = mmk_core::hits::hit_log(history::playable(&path).unwrap().start, &playable.events, &set);
+                let log = mmk_core::hits::hit_log(history::playable(&path).unwrap().start, &playable.events, &set, names.as_ref());
                 json!({ "who": who, "log": log })
             })
             .collect();

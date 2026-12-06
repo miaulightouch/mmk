@@ -2,12 +2,16 @@
 // DPS over the whole fight: the player in view's line and those ticked beside it, with our side's average per
 // player dashed; for everyone, one line per player for the top few. Stretches where the player did no damage are shaded red (gray where nobody did); the best
 // 10 seconds are marked; targets broken get 破. Dragging across picks a span of time for the rest of the
-// page; a double click or the clear button drops it. On touch, a sideways drag picks and a tap shows values.
+// page. The wheel or two fingers zoom (the view is the page's, shared with the other time charts); a double click or
+// tap zooms back out, or drops the span. On touch, a tap shows values, and so does holding a finger and moving it
+// (lib/chart/timeGestures.ts).
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import ChartTip from '@/components/chart/ChartTip.vue'
 import { drawBreaks, drawXLabels, drawYGrid } from '@/lib/chart/axes'
 import { useCanvas } from '@/lib/chart/canvas'
 import type { Tip } from '@/lib/chart/tip'
+import { useTimeGestures } from '@/lib/chart/timeGestures'
+import { panView, timeAxis, useLocalView, zoomView, type TimeView } from '@/lib/chart/view'
 import { BEST_SECS, GAP_SECS, TEAM_LINES, gaps, perSecond, type Fight, type Span, type Who } from '@/lib/analysis'
 import { compact, units } from '@/lib/format'
 import { at, smoothPoints } from '@/lib/series'
@@ -25,8 +29,11 @@ const props = defineProps<{
   best: { from: number; secs: number } | null
   /** Seconds averaged per point. */
   smoothSecs: number
+  /** Seconds shown (zoomed into), or null for all. */
+  view: TimeView | null
 }>()
-const emit = defineEmits<{ range: [value: [number, number] | null] }>()
+const emit = defineEmits<{ range: [value: [number, number] | null]; view: [value: TimeView | null] }>()
+const lv = useLocalView(() => props.view, (v) => emit('view', v))
 const names = useNamesStore()
 
 const PAD = { l: 48, r: 10, t: 16, b: 22 }
@@ -51,9 +58,14 @@ const lines = computed<Line[]>(() => {
   // Everyone: the top few only; thirty lines tell nothing apart.
   return f.actors.slice(0, TEAM_LINES).map(line)
 })
+/** The top of the scale: the highest point shown (zoomed in, of those in view). */
 const ymax = computed(() => {
+  const S = props.fight.S
+  const [a, z] = props.view ?? [0, Infinity]
+  const i0 = Math.max(0, Math.floor(a / S) - 1),
+    i1 = Math.min(props.fight.n, Math.ceil(z / S) + 1)
   let m = 1
-  for (const l of lines.value) for (const p of l.pts) if (p > m) m = p
+  for (const l of lines.value) for (let i = i0; i < i1; i++) if (l.pts[i]! > m) m = l.pts[i]!
   return m * 1.08
 })
 /** Gaps to shade: each point red (the player did nothing) or gray (nobody did). */
@@ -67,20 +79,20 @@ const tip = shallowRef<Tip | null>(null)
 const width = ref(0)
 let hover: number | null = null
 /** Drag in progress: start and current x, CSS px. */
-let drag: { x0: number; x1: number; id: number; touch: boolean } | null = null
+let drag: { x0: number; x1: number } | null = null
 
 /** The axis runs to the end of the fight (its last point may cover a little past it). */
 const end = () => props.fight.duration
-const plotW = (w: number) => Math.max(1, w - PAD.l - PAD.r)
-const Xof = (w: number) => (t: number) => PAD.l + (t / end()) * plotW(w)
-const Tof = (x: number) => Math.min(end(), Math.max(0, ((x - PAD.l) / plotW(canvas.value?.clientWidth ?? 1)) * end()))
+const axis = (w = canvas.value?.clientWidth ?? 1) => timeAxis(lv.get(), end(), PAD.l, w - PAD.r)
+const Tof = (x: number) => Math.min(end(), Math.max(0, axis().T(x)))
 
 const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const ctx = begin()
   width.value = w
   const f = props.fight
   const t = theme()
-  const X = Xof(w)
+  const ax = axis(w)
+  const X = ax.X
   const ph = h - PAD.t - PAD.b
   const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
   const ym = ymax.value
@@ -88,6 +100,11 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   /** Point i at its middle; the first and last at the axis's ends, so the line spans it. */
   const xs = (i: number) => X(i === 0 ? 0 : i === f.n - 1 ? end() : (i + 0.5) * f.S)
 
+  // What is past the plot's edges (zoomed in) is cut off.
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(PAD.l, 0, w - PAD.l - PAD.r, h)
+  ctx.clip()
   // Gaps, under everything.
   for (const [a, z] of quiet.value)
     for (let i = a; i < z; i++) {
@@ -110,9 +127,10 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
     ctx.textAlign = x0 > w - 90 ? 'right' : 'left'
     ctx.fillText(`最強 ${BEST_SECS} 秒`, x0 > w - 90 ? x1 : x0, PAD.t - 2)
   }
+  ctx.restore()
 
   drawYGrid(ctx, plot, ym, 4, t)
-  drawXLabels(ctx, 0, end(), Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
+  drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
 
   // Lines; the first over the area it fills (one player).
   ctx.save()
@@ -144,8 +162,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
     ctx.stroke()
   }
   ctx.setLineDash([])
-  drawBreaks(ctx, f.breaks, 0, end(), X, plot, t)
-  ctx.restore()
+  drawBreaks(ctx, f.breaks, ax.from, ax.to, X, plot, t)
 
   // The span picked (or being dragged): the rest dimmed.
   const r = drag ? ([Tof(Math.min(drag.x0, drag.x1)), Tof(Math.max(drag.x0, drag.x1))] as const) : props.range
@@ -162,6 +179,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
       ctx.stroke()
     }
   }
+  ctx.restore()
 
   // Hovered point.
   const i = hover
@@ -196,60 +214,53 @@ function pointAt(x: number) {
   if (x < PAD.l || x > (canvas.value?.clientWidth ?? 0) - PAD.r) return null
   return Math.min(f.n - 1, Math.max(0, Math.floor(Tof(x) / f.S)))
 }
-const local = (e: PointerEvent) => e.clientX - canvas.value!.getBoundingClientRect().left
 
-function down(e: PointerEvent) {
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  const x = local(e)
-  if (x < PAD.l - 4) return
-  drag = { x0: x, x1: x, id: e.pointerId, touch: e.pointerType !== 'mouse' }
-  canvas.value!.setPointerCapture(e.pointerId)
-}
-function move(e: PointerEvent) {
-  const x = local(e)
-  if (drag && drag.id === e.pointerId) {
-    drag.x1 = x
-    if (Math.abs(drag.x1 - drag.x0) > 4) hover = null
-  } else if (e.pointerType === 'mouse') hover = pointAt(x)
-  schedule()
-}
-function up(e: PointerEvent) {
-  if (!drag || drag.id !== e.pointerId) return
-  const d = drag
-  drag = null
-  if (Math.abs(d.x1 - d.x0) > 4) {
-    const a = Tof(Math.min(d.x0, d.x1)),
-      z = Tof(Math.max(d.x0, d.x1))
-    if (z - a >= props.fight.S) emit('range', [a, z])
-  } else if (d.touch) hover = hover === pointAt(d.x0) ? null : pointAt(d.x0)
-  schedule()
-}
-function cancel() {
-  drag = null
-  schedule()
-}
-function leave(e: PointerEvent) {
-  if (e.pointerType !== 'mouse') return
-  hover = null
-  schedule()
-}
+const plotWidth = () => Math.max(1, (canvas.value?.clientWidth ?? 0) - PAD.l - PAD.r)
+useTimeGestures(canvas, {
+  zoom: (k, x) => lv.set(zoomView(lv.get(), end(), k, Tof(x))),
+  pan: (dx) => {
+    const v = lv.get()
+    if (v) lv.set(panView(v, end(), (-dx * (v[1] - v[0])) / plotWidth()))
+  },
+  // Zoomed out first; then the span dropped.
+  reset: () => (lv.get() ? lv.set(null) : emit('range', null)),
+  tap: (p, touch) => {
+    if (!touch) return
+    const i = pointAt(p.x)
+    hover = hover === i ? null : i
+    schedule()
+  },
+  hover: (p) => {
+    hover = p ? pointAt(p.x) : null
+    schedule()
+  },
+  select: {
+    move: (x0, x1) => {
+      drag = { x0, x1 }
+      hover = null
+      schedule()
+    },
+    end: (x0, x1) => {
+      drag = null
+      const a = Tof(Math.min(x0, x1)),
+        z = Tof(Math.max(x0, x1))
+      if (z - a >= props.fight.S) emit('range', [a, z])
+      schedule()
+    },
+    cancel: () => {
+      drag = null
+      schedule()
+    },
+  },
+})
 
-watch(() => [props.fight, props.who, props.compare, props.range, props.best, lines.value, units.value], schedule)
+watch(() => [props.fight, props.who, props.compare, props.range, props.view, props.best, lines.value, units.value], schedule)
 </script>
 
 <template>
   <div relative min-h-0>
-    <!-- Vertical swipes still scroll the page; sideways ones pick a span. -->
-    <canvas
-      ref="canvas"
-      absolute inset-0 size-full block touch-pan-y cursor-crosshair
-      @pointerdown="down"
-      @pointermove="move"
-      @pointerup="up"
-      @pointercancel="cancel"
-      @pointerleave="leave"
-      @dblclick="emit('range', null)"
-    ></canvas>
+    <!-- Vertical swipes still scroll the page; sideways ones pick a span, two fingers zoom. -->
+    <canvas ref="canvas" absolute inset-0 size-full block touch-pan-y cursor-crosshair select-none></canvas>
     <ChartTip v-if="tip" :tip="tip" :width="width" />
   </div>
 </template>

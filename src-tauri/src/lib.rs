@@ -582,9 +582,11 @@ fn replay_detail(state: State<'_, App>, id: u32, at: f64) -> Result<mmk_core::vi
 async fn encounter_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result<mmk_core::hits::HitLog, String> {
     let path = state.engine.history.path(id).ok_or("戰鬥存檔後才有逐擊資料")?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
+    // Hits are worked out once the game's tables are read.
+    let names = state.names.get().cloned();
     tauri::async_runtime::spawn_blocking(move || {
         let p = history::playable(&path)?;
-        Ok(mmk_core::hits::hit_log(p.start, &p.events, &who))
+        Ok(mmk_core::hits::hit_log(p.start, &p.events, &who, names.as_deref()))
     })
     .await
     .map_err(|e| e.to_string())?

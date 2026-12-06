@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { biggest, chainBefore, effectsAt, stacksAt } from '@/lib/hits'
+import { biggest, chainBefore, conversionMap, conversionsOf, effectsAt, stacksAt } from '@/lib/hits'
 import type { HitLog, HitView } from '@/types'
 
 let seq = 0
-const hit = (t: number, amount: number, skill = 1): HitView => ({ t, seq: (seq += 10), src: 1, dst: 9, skill, amount, crit: false })
+const hit = (t: number, amount: number, skill = 1): HitView => ({ t, seq: (seq += 10), src: 1, dst: 9, skill, amount, crit: false, tags: [], absorbed: 0, calc: null })
 const early = [hit(1, 10), hit(6, 20), hit(9.5, 30)]
 // At 10 s: the stacks reach 25 just before it (seq 35), and it sets them off (the span ends at seq 41).
 const big = { ...hit(10, 900, 7), seq: 40 }
@@ -43,5 +43,39 @@ describe('hit causes', () => {
   it('finds the biggest hit', () => {
     expect(biggest(log.hits)).toBe(big)
     expect(biggest([])).toBeNull()
+  })
+})
+
+describe('stacks used up', () => {
+  // Hits on target 9 (seq): each raises the stacks just after it; the big one at 20 s finds them dropped by 25.
+  const h = (seq: number, t: number, skill: number, amount = 10): HitView => ({ t, seq, src: 1, dst: 9, skill, amount, crit: false, tags: [], absorbed: 0, calc: null })
+  const a = h(10, 1, 1),
+    b = h(20, 2, 2),
+    c = h(30, 3, 1),
+    boom = h(42, 4, 9, 999),
+    after = h(60, 9, 1)
+  const log: HitLog = {
+    hits: [a, b, c, boom, after],
+    effects: [
+      // a +1, b +8, c +20 → 29; dropped by 25 at seq 41, just before the boom.
+      { entity: 9, caster: 1, key: 5, from: 1, to: null, fromSeq: 11, toSeq: null, stacks: [[1, 1, 11], [2, 9, 21], [3, 29, 31], [4, 4, 41]] },
+      // Someone else's: not ours to count.
+      { entity: 9, caster: 2, key: 6, from: 1, to: null, fromSeq: 12, toSeq: null, stacks: [[1, 3, 12], [4, 1, 40]] },
+    ],
+    hasEffects: true,
+  }
+  const mine = new Set([1])
+
+  it('puts the stacks used up down to the hits that put them on, oldest first', () => {
+    expect(conversionsOf(log, boom, mine)).toEqual([{ key: 5, stacks: 25, from: [{ hit: a, stacks: 1 }, { hit: b, stacks: 8 }, { hit: c, stacks: 16 }] }])
+    expect(conversionsOf(log, after, mine)).toEqual([])
+    const m = conversionMap(log, mine)
+    expect(m.into.get(c.seq)).toEqual([{ hit: boom, key: 5, stacks: 16 }])
+  })
+
+  it('takes an effect gone altogether only on a target that lived on', () => {
+    const gone: HitLog = { ...log, effects: [{ ...log.effects[0]!, stacks: [[1, 1, 11], [2, 9, 21], [3, 25, 31]], to: 4, toSeq: 41 }] }
+    expect(conversionsOf(gone, boom, mine)[0]?.stacks).toBe(25)
+    expect(conversionsOf({ ...gone, hits: [a, b, c, boom] }, boom, mine)).toEqual([])
   })
 })

@@ -9,6 +9,7 @@ use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
 use crate::{CloseAction, Config as AppConfig, DeviceInfo, LimitBy, Prefs};
+use mmk_core::calc::{CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_core::gamedata::Names as GameNames;
 use mmk_core::hits::{EffectSpan, HitLog, HitView};
 use mmk_core::view::{ActorKind, ActorSeries, ActorView, EncounterSummary, MeterView, SkillSeries, SkillView, TimelineDetail};
@@ -41,6 +42,10 @@ fn generate() -> String {
         TimelineDetail,
         EncounterSummary,
         HitView,
+        HitCalc,
+        CalcStep,
+        StepKind,
+        CalcSource,
         EffectSpan,
         HitLog,
         Usage,
