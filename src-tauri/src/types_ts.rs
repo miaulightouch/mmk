@@ -9,10 +9,10 @@ use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
 use crate::{CloseAction, Config as AppConfig, DeviceInfo, LimitBy, Prefs};
-use mmk_core::calc::{CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_core::gamedata::Names as GameNames;
-use mmk_core::hits::{EffectSpan, HitLog, HitView};
-use mmk_core::view::{ActorKind, ActorSeries, ActorView, EncounterSummary, MeterView, SkillSeries, SkillView, TimelineDetail};
+use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
+use mmk_meter::hits::{EffectSpan, HitLog, HitView};
+use mmk_meter::view::{ActorKind, ActorSeries, ActorView, EncounterSummary, MeterView, SkillSeries, SkillView, TimelineDetail};
 
 const HEADER: &str = "// Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).\n// Do not edit: change the Rust types and run `npm run types`.\n";
 

@@ -3,10 +3,9 @@
 //! other viewers show; a few fights in play are kept, so a viewer going forward continues where it was.
 use std::path::Path;
 
-use mmk_core::dps::Encounters;
-use mmk_core::msg::Msg;
-use mmk_core::record::Event;
-use mmk_core::view::{self, MeterView, TimelineDetail};
+use mmk_core::proto::v1::{self, event::Kind};
+use mmk_meter::view::{self, MeterView, TimelineDetail};
+use mmk_meter::{Fights, record};
 use parking_lot::Mutex;
 use serde::Serialize;
 
@@ -31,8 +30,10 @@ pub struct ReplayFrame {
 /// A fight in play: tracked up to `pos` of its events.
 struct Play {
     id: u32,
-    enc: Encounters,
-    events: Vec<Event>,
+    enc: Fights,
+    events: Vec<v1::Event>,
+    /// Time of each event (one that tells none: that of the one before).
+    times: Vec<f64>,
     pos: usize,
     /// Time of the fight's first hit (what comes before is shown from the start).
     t0: f64,
@@ -40,45 +41,78 @@ struct Play {
     end: f64,
 }
 
+/// When `e` happened, for events that tell.
+fn time(e: &v1::Event) -> Option<f64> {
+    Some(match e.kind.as_ref()? {
+        Kind::Zone(x) => x.t,
+        Kind::Actor(x) => x.t,
+        Kind::IdChanged(x) => x.t,
+        Kind::Hit(x) => x.t,
+        Kind::Cast(x) => x.t,
+        Kind::Effect(x) => x.t,
+        Kind::EffectEnd(x) => x.t,
+        Kind::SelfNamed(x) => x.t,
+        _ => return None,
+    })
+}
+
 impl Play {
     fn open(id: u32, path: &Path) -> Result<Play, String> {
         let p = playable(path)?;
+        let start = || -> Result<Fights, String> {
+            let mut f = Fights::new(p.idle);
+            f.number_from(p.id);
+            for e in record::decode(&p.snapshot)? {
+                f.event(&e);
+            }
+            Ok(f)
+        };
+        let events = record::decode(&p.events)?;
+        let mut last = events.iter().find_map(time).unwrap_or(0.0);
+        let times: Vec<f64> = events
+            .iter()
+            .map(|e| {
+                last = time(e).unwrap_or(last);
+                last
+            })
+            .collect();
         // Played through once on its own to find where the numbers stop changing: after it come hits by
-        // others (on us, say), hits announced with no damage to go with them, players told of again and skill
-        // uses past what the chart shows, none of it shown.
-        let mut probe = playable(path)?.start;
-        let shown = |e: &Encounters, m: &Msg| match m {
-            Msg::Player(p) => Some(format!("{:?}", (e.roster.names.get(&p.id), e.roster.jobs.get(&p.id), e.roster.self_ids.contains(&p.id)))),
-            Msg::SkillHit(_) | Msg::Damage(_) => Some(format!("{:?}", view::shown_numbers(e, &e.current))),
+        // others (on us, say), players told of again and skill uses past what the chart shows, none of it shown.
+        let mut probe = start()?;
+        let shown = |f: &Fights, e: &v1::Event| match &e.kind {
+            Some(Kind::Actor(a)) => Some(format!("{:?}", (f.roster.names.get(&a.id), f.roster.jobs.get(&a.id), f.roster.self_ids.contains(&a.id)))),
+            Some(Kind::SelfNamed(_)) => Some(format!("{:?}", f.roster.self_ids.iter().map(|i| f.roster.names.get(i)).collect::<Vec<_>>())),
+            Some(Kind::Hit(_) | Kind::HitCorrected(_)) => Some(format!("{:?}", view::shown_numbers(f, &f.current))),
             _ => None,
         };
         let mut casts = vec![];
-        let last = p
-            .events
+        let last = events
             .iter()
-            .filter(|(ts, flow, m)| {
-                let before = shown(&probe, m);
-                let updated = probe.handle_from(*ts, *flow, m).updated;
-                if updated && matches!(m, Msg::Cast { .. }) {
-                    casts.push(*ts);
+            .zip(&times)
+            .filter(|(e, ts)| {
+                let before = shown(&probe, e);
+                let updated = probe.event(e).updated;
+                if updated && matches!(e.kind, Some(Kind::Cast(_))) {
+                    casts.push(**ts);
                     return false;
                 }
-                updated && (before.is_none() || before != shown(&probe, m))
+                updated && (before.is_none() || before != shown(&probe, e))
             })
-            .last();
-        let t0 = probe.current.meter.start_ts.or(p.events.first().map(|e| e.0)).unwrap_or(0.0);
-        let mut end = last.or(p.events.last()).map_or(0.0, |e| (e.0 - t0).max(0.0));
+            .last()
+            .map(|(_, ts)| *ts);
+        let t0 = probe.current.start.or(times.first().copied()).unwrap_or(0.0);
+        let mut end = last.or(times.last().copied()).map_or(0.0, |ts| (ts - t0).max(0.0));
         // Skill uses are shown to the tenth of a second, up to our side's last hit.
         let hit = view::shown_numbers(&probe, &probe.current).last_hit;
         let span = (hit - t0).max(1.0);
         if let Some(c) = casts.iter().rev().find(|&&ts| ((ts - t0) * 10.0).round() / 10.0 <= span) {
             end = end.max(c - t0);
         }
-        Ok(Play { id, enc: p.start, events: p.events, pos: 0, t0, end })
+        Ok(Play { id, enc: start()?, events, times, pos: 0, t0, end })
     }
 
     fn at(&self) -> f64 {
-        if self.pos == 0 { f64::MIN } else { self.events[self.pos - 1].0 - self.t0 }
+        if self.pos == 0 { f64::MIN } else { self.times[self.pos - 1] - self.t0 }
     }
 
     fn end(&self) -> f64 {
@@ -88,11 +122,11 @@ impl Play {
     /// Handle the events up to `at` seconds in.
     fn advance(&mut self, at: f64) {
         let until = self.t0 + at;
-        while let Some((ts, flow, m)) = self.events.get(self.pos) {
-            if *ts > until {
+        while let Some(e) = self.events.get(self.pos) {
+            if self.times[self.pos] > until {
                 break;
             }
-            self.enc.handle_from(*ts, *flow, m);
+            self.enc.event(e);
             self.pos += 1;
         }
     }
@@ -162,7 +196,7 @@ mod tests {
         }
         for (i, path) in files.iter().enumerate() {
             let p = Play::open(0, path).unwrap();
-            let all = p.events.last().map_or(0.0, |e| e.0 - p.t0);
+            let all = p.times.last().map_or(0.0, |ts| ts - p.t0);
             let r = Replays::default();
             let id = i as u32;
             let at = |at: f64| (r.view(id, path, at, 1.0, 6).unwrap(), r.detail(id, path, at, 1.0).unwrap());

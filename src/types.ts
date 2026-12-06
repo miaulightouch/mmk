@@ -347,7 +347,7 @@ export type EffectSpan = {
   entity: number
   caster: number
   /**
-   * Buff table key.
+   * Buff key.
    */
   key: number
   /**
@@ -376,7 +376,7 @@ export type HitLog = {
    */
   effects: Array<EffectSpan>
   /**
-   * Whether the record has effects at all (older ones do not).
+   * Whether the record has effects at all.
    */
   hasEffects: boolean
 }

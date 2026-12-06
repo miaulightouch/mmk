@@ -126,7 +126,7 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   const end = f.frames.at(-1)!.view.duration
   const ymax = Math.max(...log.hits.map((h) => h.amount)) * 1.08
   // The first time the target's 25 stacks go: the hit right after the drop.
-  const boom = log.hits.find((h) => h.seq === 1458)!
+  const boom = log.hits.find((h) => Math.abs(h.t - 12.687) < 0.001 && h.amount === 120123)!
   const c = page.locator('main [role=tabpanel][data-state=active] canvas')
   const b = (await c.boundingBox())!
   // The chart's padding: 48 px left, 10 right, 10 top, 22 under.
@@ -183,7 +183,7 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   const end = f.frames.at(-1)!.view.duration
   const ymax = Math.max(...log.hits.map((h) => h.amount)) * 1.08
   // A shatter with its receipt, setting off stacks (no other dot near it).
-  const boom = log.hits.find((h) => h.seq === 3106)!
+  const boom = log.hits.find((h) => Math.abs(h.t - 42.756) < 0.001 && h.amount === 1008425)!
   const b = (await page.locator('main [role=tabpanel][data-state=active] canvas').boundingBox())!
   const x = b.x + 48 + (boom.t / end) * (b.width - 58),
     y = b.y + 10 + (b.height - 32) * (1 - boom.amount / ymax)
