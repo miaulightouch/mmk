@@ -152,7 +152,7 @@ impl Fights {
     }
 }
 
-fn encode(events: &[v1::Event]) -> Vec<u8> {
+pub(crate) fn encode(events: &[v1::Event]) -> Vec<u8> {
     let mut b = vec![];
     for e in events {
         e.encode_length_delimited(&mut b).expect("a Vec grows");

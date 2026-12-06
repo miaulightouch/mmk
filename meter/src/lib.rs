@@ -3,7 +3,9 @@
 //!
 //! The decoder tells what happened; everything made of it is here.
 
+pub mod calc;
 mod fight;
+pub mod hits;
 pub mod record;
 mod roster;
 pub mod view;
