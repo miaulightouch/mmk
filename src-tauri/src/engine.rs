@@ -185,7 +185,15 @@ impl Engine {
     }
 
     pub fn start(&self, app: AppHandle, source: Source, port: u16) {
-        self.stop();
+        // Held from stopping the capture before until the new one is in: two starts at once (the game watch and
+        // `dev_replay`, say) would otherwise both spawn, the second overwriting the first's handle and leaving it
+        // running unseen, two threads capturing the same packets.
+        let mut running = self.running.lock();
+        if let Some((stop, h)) = running.take() {
+            stop.store(true, Ordering::Relaxed);
+            let _ = h.join();
+            self.save_current();
+        }
         // A replay comes out the same every time: nothing taken over from an earlier run.
         #[cfg(feature = "dev")]
         if matches!(source, Source::Replay { .. }) {
@@ -205,7 +213,7 @@ impl Engine {
             world: self.world.clone(),
         };
         let h = std::thread::Builder::new().name("mmk-capture".into()).spawn(move || ctx.run(source)).expect("spawn capture thread");
-        *self.running.lock() = Some((stop, h));
+        *running = Some((stop, h));
     }
 }
 
