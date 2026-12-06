@@ -239,15 +239,15 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
 
       <TabsRoot v-model="tab" flex flex-col gap-1.5 min-w-0 class="@4xl:(col-span-3 min-h-0 overflow-auto)">
         <section class="card" flex flex-col gap-1 p-1.5>
-          <h2 flex items-center gap-1.5 px-1 min-w-0 text-sm>
+          <h2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 min-w-0 text-sm>
             <i v-if="who" shrink-0 size-2.5 rounded-full :style="{ background: who.color }"></i>
             <!-- On a phone the name opens the list, and a name picked there brings you back. -->
             <button v-if="!wide" type="button" flex items-center gap-0.5 min-w-0 cursor-pointer title="換人" @click="openRoster">
               <b font-semibold text-strong truncate>{{ who ? who.name : '全隊' }}</b><span shrink-0 text-muted text-xs>▾</span>
             </button>
             <b v-else font-semibold text-strong truncate :title="who?.name">{{ who ? who.name : '全隊' }}</b>
-            <!-- The name first: the note takes only the room left (none of its own), so it is cut first. -->
-            <span class="hint" min-w-0 flex-1 truncate>{{ who ? whoNote : side }}</span>
+            <!-- The note after the name, or on a line of its own where it doesn't fit beside it; cut only where a line can't hold it. -->
+            <span class="hint" grow max-w-full truncate>{{ who ? whoNote : side }}</span>
             <span class="hint" whitespace-nowrap>{{ rangeText ?? '整場' }}</span>
             <button v-if="who" type="button" class="btn" shrink-0 py-0.5 text-xs whitespace-nowrap @click="whoId = null">✕ 全隊</button>
           </h2>
@@ -272,7 +272,8 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
         </section>
 
         <TabsContent v-if="!wide" value="roster" class="card" flex flex-col>
-          <div class="card-head">
+          <!-- A phone held sideways has room for few rows: the tab names the list already. -->
+          <div class="card-head" short:hidden>
             <h2 class="card-title">誰打多少</h2>
             <span class="hint" truncate>點名字看他・勾選畫進走勢圖</span>
           </div>
