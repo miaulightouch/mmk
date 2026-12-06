@@ -724,6 +724,34 @@ fn watch_game(app: AppHandle) {
     });
 }
 
+/// `MMK.exe --web on|off`: the remote view turned on or off in the MMK already running (handed to it by the
+/// single-instance check), as the setting does, without showing its window. Lets another build take the port
+/// for a while (testing another build on a phone) while this one keeps capturing.
+fn web_arg(args: &[String]) -> Option<bool> {
+    let i = args.iter().position(|a| a == "--web")?;
+    match args.get(i + 1)?.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn set_web_enabled(app: &AppHandle, on: bool) {
+    let st = app.state::<App>();
+    let c = {
+        let mut c = st.config.lock();
+        c.web_enabled = on;
+        c.clone()
+    };
+    web::apply(app, c.web_enabled, c.web_port, &c.web_key, c.web_tailscale);
+    if let Err(e) = save_config(&st) {
+        log::warn(format_args!("config: {e}"));
+    }
+    tray::refresh(app);
+    web::emit(app, "config", ());
+    log::info(format_args!("web: turned {} from the command line", if on { "on" } else { "off" }));
+}
+
 /// What of the window is kept: where it was and how big.
 const WINDOW_STATE: tauri_plugin_window_state::StateFlags =
     tauri_plugin_window_state::StateFlags::SIZE.union(tauri_plugin_window_state::StateFlags::POSITION).union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
@@ -735,7 +763,11 @@ pub fn run() {
         // would run inside the first one's processes. Starting it again brings the window forward.
         // When it was closed to the tray, the window is made again, outside the message handler the
         // plugin calls this from.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if let Some(on) = web_arg(&args) {
+                set_web_enabled(app, on);
+                return;
+            }
             let app = app.clone();
             std::thread::spawn(move || show_main_window(&app));
         }))
@@ -743,6 +775,10 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(WINDOW_STATE).build())
         .register_uri_scheme_protocol("icon", |_, req| icon_response(req.uri().path()))
         .setup(|app| {
+            // `--web on|off` is for an MMK already running; with none, there is nothing to turn on or off.
+            if web_arg(&std::env::args().collect::<Vec<_>>()).is_some() {
+                std::process::exit(0);
+            }
             let (config_dir, data_dir) = data_dirs(app.handle())?;
             log::init(&data_dir);
             let config_path = config_dir.join("config.json");
@@ -835,6 +871,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_arg_reads_on_and_off_only() {
+        let a = |v: &[&str]| web_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(a(&["MMK.exe", "--web", "off"]), Some(false));
+        assert_eq!(a(&["MMK.exe", "--web", "on"]), Some(true));
+        assert_eq!(a(&["MMK.exe", "--web"]), None);
+        assert_eq!(a(&["MMK.exe", "--web", "x"]), None);
+        assert_eq!(a(&["MMK.exe"]), None);
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("mmk-config-{name}-{}", std::process::id()));

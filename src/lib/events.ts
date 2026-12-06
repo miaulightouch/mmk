@@ -50,6 +50,8 @@ export async function connect() {
     listen('names', () => names.load()),
     listen('icons', () => (names.iconsReady = true)),
     listen<Prefs>('prefs', (p) => prefs.applyPrefs(p)),
+    // Changed outside the settings page (`MMK.exe --web on|off`).
+    listen('config', async () => (app.config = await api.getConfig())),
   ])
 
   app.config = await api.getConfig()
