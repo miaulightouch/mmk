@@ -624,8 +624,8 @@ async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers
     let arg = || serde_json::from_str::<IdArg>(&body).unwrap_or_default();
     let id = || arg().id;
     let st = app.state::<App>();
-    // The read-only commands of the app's own list (`invoke_handler` in lib.rs); the UI calls them through
-    // src/lib/backend.ts.
+    // The commands marked ReadOnly in commands.rs (its tests keep this list and that one the same); the UI
+    // calls them through src/lib/backend.ts.
     let json = match cmd.as_str() {
         "get_config" => {
             // Nothing about this PC's adapters or the key.
@@ -667,7 +667,8 @@ async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers
         "web_https" => serde_json::to_string(&https_origin(&app)),
         "game_names" => serde_json::to_string(&crate::game_names(st)),
         "icons_ready" => serde_json::to_string(&crate::icons_ready(st)),
-        _ => return (StatusCode::FORBIDDEN, "唯讀").into_response(),
+        _ if crate::commands::access(&cmd).is_some() => return (StatusCode::FORBIDDEN, "唯讀").into_response(),
+        _ => return StatusCode::NOT_FOUND.into_response(),
     };
     match json {
         Ok(s) => ([(header::CONTENT_TYPE, "application/json")], s).into_response(),

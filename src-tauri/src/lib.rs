@@ -1,3 +1,4 @@
+mod commands;
 #[cfg(test)]
 mod e2e_fixtures;
 mod engine;
