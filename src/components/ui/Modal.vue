@@ -6,6 +6,12 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 
 const open = defineModel<boolean>('open', { required: true })
 defineProps<{ title: string; /** Read out with the title; not shown. */ description?: string }>()
+
+// Focus the dialog itself, not its first control: Safari rings a control focused that way, as if picked.
+function focusSelf(e: Event) {
+  e.preventDefault()
+  ;(e.target as HTMLElement | null)?.focus()
+}
 </script>
 
 <template>
@@ -15,7 +21,8 @@ defineProps<{ title: string; /** Read out with the title; not shown. */ descript
         <DialogContent
           class="@container"
           flex flex-col gap-3 w-lg max-w-full max-h-full overflow-auto px-6 py-4 max-sm:p-3
-          bg-panel text-text border border-line rounded-xl shadow-2xl shadow-black
+          bg-panel text-text border border-line rounded-xl shadow-2xl shadow-black outline-none
+          @open-auto-focus="focusSelf"
         >
           <DialogTitle text-base font-semibold>{{ title }}</DialogTitle>
           <DialogDescription v-if="description" sr-only>{{ description }}</DialogDescription>
