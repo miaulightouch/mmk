@@ -182,8 +182,8 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   const log = f.hits.find((h) => h.who[0] === who.id)!.log
   const end = f.frames.at(-1)!.view.duration
   const ymax = Math.max(...log.hits.map((h) => h.amount)) * 1.08
-  // A shatter with its receipt, setting off stacks.
-  const boom = log.hits.find((h) => h.seq === 1344)!
+  // A shatter with its receipt, setting off stacks (no other dot near it).
+  const boom = log.hits.find((h) => h.seq === 3103)!
   const b = (await page.locator('main [role=tabpanel][data-state=active] canvas').boundingBox())!
   const x = b.x + 48 + (boom.t / end) * (b.width - 58),
     y = b.y + 10 + (b.height - 32) * (1 - boom.amount / ymax)
@@ -191,7 +191,7 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   else await page.mouse.click(x, y)
   const receipt = page.locator('main section', { hasText: '傷害明細' })
   await expect(receipt).toContainText('基礎傷害')
-  await expect(receipt).toContainText('222,256')
+  await expect(receipt).toContainText('1,008,425')
   await expect(page.locator('main section', { hasText: '用掉' }).first()).toContainText('25 層')
   const tabs = (await page.getByRole('tablist').boundingBox())!
   expect(tabs.height, 'tabs squeezed').toBeGreaterThan(20)
