@@ -12,9 +12,9 @@ const BREAK_GAP: f64 = 3.0;
 const MAX_BREAKS: usize = 500;
 
 /// Hit flag: critical.
-const CRITICAL: u64 = 1;
+const CRITICAL: u64 = 1 << v1::HitFlag::Critical as u64;
 /// Hit flags: the target is broken, or this hit broke it.
-const ON_BREAK: u64 = 0b1100;
+const ON_BREAK: u64 = 1 << v1::HitFlag::OnBroken as u64 | 1 << v1::HitFlag::Break as u64;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkillStats {

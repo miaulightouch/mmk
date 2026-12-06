@@ -310,10 +310,45 @@ message Hit {
   uint64 amount = 6;
   // Taken by a shield instead (not in amount).
   uint64 absorbed = 7;
-  // The game's hit flags (critical, break, killed, element, …).
+  // What kind of hit it was: bit n set for HitFlag n (the contract's own numbering, not the game's).
   uint64 flags = 8;
   // Not told by the game: worked out from the target's loss of hit points (other players' hits).
   bool estimated = 9;
+}
+
+// Bits of Hit.flags: bit n is the flag numbered n.
+enum HitFlag {
+  HIT_FLAG_CRITICAL = 0;
+  // The target was broken when hit.
+  HIT_FLAG_ON_BROKEN = 1;
+  // This hit broke the target.
+  HIT_FLAG_BREAK = 2;
+  // This skill hit broke the target.
+  HIT_FLAG_SKILL_BREAK = 3;
+  // The break was made to last longer.
+  HIT_FLAG_BREAK_EXTENDED = 4;
+  HIT_FLAG_KILLED = 5;
+  // A basic attack.
+  HIT_FLAG_DEFAULT_ATTACK = 6;
+  HIT_FLAG_MULTI_HIT = 7;
+  HIT_FLAG_DOUBLE_HIT = 8;
+  HIT_FLAG_POWERFUL = 9;
+  HIT_FLAG_RAPID = 10;
+  HIT_FLAG_COUNTER = 11;
+  // An extra hit that comes with another.
+  HIT_FLAG_ADDITIONAL = 12;
+  // A hit that does not set off effects that hits do.
+  HIT_FLAG_NOT_TRIGGERING = 13;
+  // Damage over time.
+  HIT_FLAG_DOT = 14;
+  HIT_FLAG_BLEED = 15;
+  HIT_FLAG_DARK = 16;
+  HIT_FLAG_FIRE = 17;
+  HIT_FLAG_HOLY = 18;
+  HIT_FLAG_ICE = 19;
+  HIT_FLAG_LIGHTNING = 20;
+  HIT_FLAG_POISON = 21;
+  HIT_FLAG_SOUL = 22;
 }
 
 // What was learned about a hit after it was sent.
