@@ -4,6 +4,7 @@
 //! The decoder tells what happened; everything made of it is here.
 
 mod fight;
+pub mod record;
 mod roster;
 pub mod view;
 
@@ -17,7 +18,7 @@ use std::sync::Arc;
 /// Width of a timeline slot, in seconds. Views add slots up to the resolution they show.
 pub const TICK: f64 = 0.1;
 /// Skill uses this long (seconds) before a fight's first hit belong to it.
-const LEAD_IN: f64 = 3.0;
+pub(crate) const LEAD_IN: f64 = 3.0;
 /// Fights waiting for our character's name, at most (the oldest are left nameless).
 const MAX_UNNAMED: usize = 200;
 
@@ -48,7 +49,9 @@ pub struct Fights {
     /// Channel key of the zone we are in.
     pub zone: Option<u32>,
     /// Recent skill uses outside any running fight: (time, entity, skill).
-    lead: Vec<(f64, u64, u32)>,
+    pub(crate) lead: Vec<(f64, u64, u32)>,
+    /// Records each fight, when on (`set_recording`).
+    pub(crate) rec: Option<record::Recorder>,
     /// The fights closed last, oldest first, whose own character has no name yet.
     unnamed: Vec<u32>,
     /// Fights whose own character got its name only later, since last asked: (fight, name, job).
@@ -71,6 +74,7 @@ impl Fights {
             roster: Arc::default(),
             zone: None,
             lead: vec![],
+            rec: None,
             unnamed: vec![],
             named: vec![],
             late: 0,
@@ -100,6 +104,9 @@ impl Fights {
         fresh.hits = self.keep_hits.then(Vec::new);
         self.next_id += 1;
         let mut closed = std::mem::replace(&mut self.current, fresh);
+        if let Some(r) = &mut self.rec {
+            r.close();
+        }
         closed.roster = Some(self.roster.clone());
         closed.close();
         if self.roster.self_ids.iter().any(|id| !self.roster.names.contains_key(id)) {
@@ -118,6 +125,15 @@ impl Fights {
     }
 
     pub fn event(&mut self, e: &v1::Event) -> Change {
+        let mut corrected = false;
+        let c = self.handle(e, &mut corrected);
+        if self.rec.is_some() {
+            self.record(e, corrected);
+        }
+        c
+    }
+
+    fn handle(&mut self, e: &v1::Event, corrected: &mut bool) -> Change {
         let mut c = Change::default();
         match e.kind.as_ref() {
             Some(Kind::Zone(z)) => {
@@ -168,12 +184,18 @@ impl Fights {
                     return c;
                 }
                 c.closed = self.close_if_idle(h.t);
+                if self.rec.is_some() && self.current.is_empty() {
+                    let snapshot = self.snapshot(h.t);
+                    let id = self.current.id;
+                    self.rec.as_mut().unwrap().open(id, h.t, &snapshot);
+                }
                 self.take_lead(h.t);
                 self.current.hit(h);
                 c.updated = true;
             }
             Some(Kind::HitCorrected(x)) => {
                 if self.current.correct(x.seq, x.skill) {
+                    *corrected = true;
                     c.updated = true;
                 } else {
                     self.late += 1;
