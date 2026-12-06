@@ -1,4 +1,6 @@
 mod commands;
+mod config;
+mod dev;
 #[cfg(test)]
 mod e2e_fixtures;
 mod engine;
@@ -15,141 +17,19 @@ mod types_ts;
 mod update;
 mod web;
 
-use engine::{EncounterSummary, Engine, Keep, Recording, Source, Status};
+use engine::{EncounterSummary, Engine, Recording, Source, Status};
 use mmk_core::capture;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
-pub struct Config {
-    /// Npcap device name (\Device\NPF_{…}).
-    pub device: Option<String>,
-    pub device_description: Option<String>,
-    /// `device` was picked by hand; otherwise the adapter is detected each time the game starts.
-    pub device_manual: bool,
-    pub port: u16,
-    pub idle_secs: f64,
-    /// Update the UI at most 10 times a second (`engine::EMIT_MIN`).
-    pub throttle_ui: bool,
-    /// Chart resolution, seconds per point (0.1–1).
-    pub chart_step: f64,
-    /// How many actors the live chart draws (have timelines), besides our own character.
-    pub chart_actors: u32,
-    /// Let the WebView draw with the GPU: smoother, but its GPU process takes some 100 MB more. Read at
-    /// start only.
-    pub gpu_acceleration: bool,
-    /// Days saved fights are kept.
-    pub history_days: u32,
-    /// Also record fights in open-world fields.
-    pub record_fields: bool,
-
-    /// Keep a .pcap of every live capture (for checking results afterwards).
-    pub save_captures: bool,
-    /// How old recordings are cleaned up: by age (`captureDays`) or by number (`captureCount`).
-    pub capture_limit_by: LimitBy,
-    pub capture_days: u32,
-    pub capture_count: u32,
-    /// Folder recordings are saved to (an absolute path); empty: `captures` in the data folder. Older
-    /// recordings in it are deleted as `capture_limit_by` says, so it should hold recordings only.
-    pub capture_dir: String,
-
-    /// Serve the meter to other devices (see `web`).
-    pub web_enabled: bool,
-    pub web_port: u16,
-    /// Key web clients need; made on first start.
-    pub web_key: String,
-    /// Also serve over https on the tailnet, with Tailscale's certificate (src/tailscale.rs); off until turned on.
-    pub web_tailscale: bool,
-
-    /// What closing the window does.
-    pub close_action: CloseAction,
-    /// Start in the tray, without the window.
-    pub start_in_tray: bool,
-
-    /// How the meter is shown; None until the UI first saves them.
-    pub prefs: Option<Prefs>,
-}
-
-/// Display preferences. Kept here rather than in the window so web clients show the same.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
-pub struct Prefs {
-    pub show_pets: bool,
-    pub smooth_secs: f64,
-    /// cjk or en.
-    #[cfg_attr(test, ts(type = "'cjk' | 'en'"))]
-    pub units: String,
-    /// Characters marked as our own by hand.
-    pub self_names: Vec<String>,
-    /// Fight analysis: pets and companions counted in their owner's row.
-    pub fold_pets: bool,
-    /// Fight analysis: in a list of over a dozen, rows under 1% are left out until asked for.
-    pub hide_small: bool,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
-pub enum LimitBy {
-    #[default]
-    Days,
-    Count,
-}
-
-/// What closing the window does: close it and keep running in the tray (capturing, recording fights and
-/// serving other devices, with no WebView left running), or quit MMK.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
-pub enum CloseAction {
-    #[default]
-    Tray,
-    Exit,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            device: None,
-            device_description: None,
-            device_manual: false,
-            port: mmk_core::GAME_PORT,
-            idle_secs: 20.0,
-            throttle_ui: true,
-            chart_step: 1.0,
-            chart_actors: mmk_meter::view::TIMELINE_ACTORS as u32,
-            gpu_acceleration: false,
-            history_days: 30,
-            record_fields: false,
-            save_captures: cfg!(debug_assertions),
-            capture_limit_by: LimitBy::Days,
-            capture_days: 7,
-            capture_count: 200,
-            capture_dir: String::new(),
-            web_enabled: false,
-            web_port: 16800,
-            web_tailscale: false,
-            web_key: String::new(),
-            close_action: CloseAction::Tray,
-            start_in_tray: false,
-            prefs: None,
-        }
-    }
-}
+pub use config::{CloseAction, Config, LimitBy, Prefs};
+use config::{load_config, step_ms};
+use dev::{data_dirs, replay};
 
 /// The WebView's arguments (`base`, from tauri.conf.json: drawn without the GPU), with the GPU let back
 /// in when `gpu`.
@@ -197,37 +77,6 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn step_ms(step: f64) -> u32 {
-    (step.clamp(0.1, 1.0) * 1000.0).round() as u32
-}
-
-impl Config {
-    /// Every number within the range the settings page allows; a recordings folder that is not an absolute path left out.
-    fn clamped(mut self) -> Self {
-        self.port = self.port.max(1);
-        self.idle_secs = if self.idle_secs.is_finite() { self.idle_secs.clamp(1.0, 600.0) } else { 20.0 };
-        self.chart_step = if self.chart_step.is_finite() { self.chart_step.clamp(0.1, 1.0) } else { 1.0 };
-        self.chart_actors = self.chart_actors.clamp(1, mmk_meter::view::MAX_ACTORS as u32);
-        self.history_days = self.history_days.clamp(1, 3650);
-        self.capture_days = self.capture_days.clamp(1, 365);
-        self.capture_count = self.capture_count.clamp(1, 10_000);
-        self.web_port = self.web_port.max(1024);
-        // A relative path would depend on where MMK was started from.
-        self.capture_dir = self.capture_dir.trim().to_string();
-        if !Path::new(&self.capture_dir).is_absolute() {
-            self.capture_dir.clear();
-        }
-        self
-    }
-
-    fn keep(&self) -> Keep {
-        match self.capture_limit_by {
-            LimitBy::Days => Keep::Days(self.capture_days.max(1)),
-            LimitBy::Count => Keep::Count(self.capture_count.max(1) as usize),
-        }
-    }
-}
-
 struct App {
     engine: Engine,
     /// `captures` in the data folder: where recordings go unless `Config::capture_dir` names another.
@@ -260,32 +109,6 @@ fn save_config(app: &App) -> Result<(), String> {
     let tmp = app.config_path.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&c).unwrap()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &app.config_path).map_err(|e| e.to_string())
-}
-
-/// The saved settings. A value that cannot be read (of another type, from another version) falls back
-/// to its default alone, keeping the others; a file that cannot be read at all is set aside as
-/// `config.json.bad` rather than written over.
-fn load_config(path: &Path) -> Config {
-    let Ok(bytes) = std::fs::read(path) else { return Config::default() };
-    let file = match serde_json::from_slice::<serde_json::Value>(&bytes) {
-        Ok(serde_json::Value::Object(m)) => m,
-        _ => {
-            let _ = std::fs::copy(path, path.with_extension("json.bad"));
-            log::warn(format_args!("config: unreadable, set aside as config.json.bad"));
-            return Config::default();
-        }
-    };
-    let serde_json::Value::Object(mut kept) = serde_json::to_value(Config::default()).unwrap() else { unreachable!() };
-    for (k, v) in file {
-        let mut trial = kept.clone();
-        trial.insert(k.clone(), v.clone());
-        if serde_json::from_value::<Config>(serde_json::Value::Object(trial)).is_ok() {
-            kept.insert(k, v);
-        } else {
-            log::warn(format_args!("config: {k} could not be read, using its default"));
-        }
-    }
-    serde_json::from_value(serde_json::Value::Object(kept)).unwrap_or_default()
 }
 
 #[derive(Serialize)]
@@ -372,99 +195,6 @@ fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), 
 async fn start_live(app: AppHandle) -> Result<(), String> {
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || begin(&a)).await.map_err(|e| e.to_string())?.map(|_| ())
-}
-
-/// A recording to play in place of capturing, at a speed, for measuring and testing: from
-/// `MMK_REPLAY=<file.pcap>[,<speed>]` when starting, or `dev_replay`. Dev builds only: those without
-/// `--no-default-features` (see the `dev` feature in Cargo.toml).
-#[cfg(feature = "dev")]
-static REPLAY: Mutex<Option<(PathBuf, f64)>> = Mutex::new(None);
-
-/// Settings and data of their own for dev builds started with `MMK_DATA_DIR=<dir>`, so trying things out
-/// (replays above all) leaves the real ones alone. Replays need it.
-#[cfg(feature = "dev")]
-fn dev_data_dir() -> Option<PathBuf> {
-    std::env::var_os("MMK_DATA_DIR").filter(|d| !d.is_empty()).map(PathBuf::from)
-}
-
-/// Where settings and data (fights, recordings, log) are kept.
-pub(crate) fn data_dirs(app: &AppHandle) -> tauri::Result<(PathBuf, PathBuf)> {
-    #[cfg(feature = "dev")]
-    if let Some(d) = dev_data_dir() {
-        return Ok((d.clone(), d));
-    }
-    Ok((app.path().app_config_dir()?, app.path().app_local_data_dir()?))
-}
-
-fn replay() -> Option<(PathBuf, f64)> {
-    #[cfg(feature = "dev")]
-    return REPLAY.lock().clone();
-    #[cfg(not(feature = "dev"))]
-    None
-}
-
-/// Play `path` at `speed` times its pace in place of capturing, or capture again (no `path`).
-#[cfg(feature = "dev")]
-#[tauri::command]
-async fn dev_replay(app: AppHandle, path: Option<String>, speed: Option<f64>) -> Result<(), String> {
-    if dev_data_dir().is_none() && path.as_deref().is_some_and(|p| !p.is_empty()) {
-        return Err("重播只能在以 MMK_DATA_DIR 指定獨立資料夾啟動時使用，以免寫進真正的戰鬥紀錄".into());
-    }
-    *REPLAY.lock() = path.filter(|p| !p.is_empty()).map(|p| (PathBuf::from(p), speed.unwrap_or(1.0)));
-    let a = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        a.state::<App>().engine.stop();
-        begin(&a)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map(|_| ())
-}
-
-#[cfg(feature = "dev")]
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DevRecording {
-    name: String,
-    path: String,
-    bytes: u64,
-    /// Last written, Unix seconds.
-    modified: f64,
-}
-
-#[cfg(feature = "dev")]
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DevReplayInfo {
-    /// The data folder of its own (`MMK_DATA_DIR`) that replays need; None when started without one.
-    data_dir: Option<String>,
-    recordings: Vec<DevRecording>,
-}
-
-/// What `dev_replay` can play: the recordings in this run's recordings folder, in its data folder's (when
-/// recordings are saved elsewhere) and in the usual one (when this run keeps its data elsewhere), newest first. Being there at all tells the UI this is a dev build.
-#[cfg(feature = "dev")]
-#[tauri::command]
-fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplayInfo {
-    let mut dirs = vec![state.captures_dir(), state.default_captures_dir.clone()];
-    if let Ok(usual) = app.path().app_local_data_dir().map(|d| d.join("captures")) {
-        dirs.push(usual);
-    }
-    let mut seen = std::collections::HashSet::new();
-    dirs.retain(|d| seen.insert(d.clone()));
-    let mut recordings: Vec<DevRecording> = dirs
-        .iter()
-        .filter_map(|d| std::fs::read_dir(d).ok())
-        .flat_map(|dir| dir.flatten())
-        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("pcap")))
-        .filter_map(|e| {
-            let m = e.metadata().ok()?;
-            let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
-            Some(DevRecording { name: e.file_name().to_string_lossy().into_owned(), path: e.path().display().to_string(), bytes: m.len(), modified })
-        })
-        .collect();
-    recordings.sort_by(|a, b| b.modified.total_cmp(&a.modified));
-    DevReplayInfo { data_dir: dev_data_dir().map(|d| d.display().to_string()), recordings }
 }
 
 /// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
@@ -662,65 +392,13 @@ fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
     state.game.get().map(|g| g.names.clone())
 }
 
-fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<game::Game>>>, dir: PathBuf, icons: Arc<AtomicBool>, enc: Arc<Mutex<tracker::Tracker>>) {
-    std::thread::spawn(move || {
-        let Some(root) = mmk_core::gamedata::find_install() else { return };
-        match game::load(&root, &dir) {
-            Ok(g) => {
-                {
-                    let mut e = enc.lock();
-                    e.fields = g.field_zones.iter().copied().collect();
-                    e.set_game(&g);
-                }
-                let _ = slot.set(Arc::new(game::Game::from(g)));
-                web::emit(&app, "names", ());
-            }
-            Err(e) => log::warn(format_args!("game data: {e}")),
-        }
-        // A one-off copy per client update.
-        if game::extract_icons(&root, &dir).is_ok() {
-            icons.store(true, Ordering::Relaxed);
-            web::emit(&app, "icons", ());
-        }
-    });
-}
-
-/// Where the game data is cached, icons included ([`game`]); set once at start.
-static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
-
-/// `<skill|job>/<name>.png` from the icon cache.
-fn icon_bytes(path: &str) -> Option<Vec<u8>> {
-    let path = path.trim_start_matches('/');
-    let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
-    ok.then(|| std::fs::read(game::icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
-}
-
-/// icon://localhost/<skill|job>/<name>.png, from the icon cache.
-fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
-    match icon_bytes(path) {
-        Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),
-        None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
-    }
-}
-
 use mmk_core::client::GAME_EXE;
 
 /// Capture only while the game runs: start when it appears, stop when it exits. Until game traffic is
 /// found, detection is retried every few seconds; after an error, when the game starts again (or by hand,
 /// `start_live`). With `MMK_REPLAY`, the recording plays once instead.
 fn watch_game(app: AppHandle) {
-    #[cfg(feature = "dev")]
-    if let Some(v) = std::env::var("MMK_REPLAY").ok().filter(|v| !v.is_empty()) {
-        if dev_data_dir().is_some() {
-            let (path, speed) = match v.rsplit_once(',') {
-                Some((p, s)) => (p, s.trim().parse().unwrap_or(1.0)),
-                None => (v.as_str(), 1.0),
-            };
-            *REPLAY.lock() = Some((PathBuf::from(path), speed));
-        } else {
-            log::warn(format_args!("replay: MMK_REPLAY ignored without MMK_DATA_DIR"));
-        }
-    }
+    dev::replay_from_env();
     std::thread::spawn(move || {
         let mut was = None;
         loop {
@@ -813,7 +491,7 @@ pub fn run() {
         }))
         // Open where and as big as it was last closed.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(WINDOW_STATE).build())
-        .register_uri_scheme_protocol("icon", |_, req| icon_response(req.uri().path()))
+        .register_uri_scheme_protocol("icon", |_, req| game::icon_response(req.uri().path()))
         .setup(|app| {
             // `--web on|off` and `--quit` are for an MMK already running; with none, there is nothing to do.
             let args: Vec<String> = std::env::args().collect();
@@ -839,8 +517,8 @@ pub fn run() {
             engine.tracker.lock().record_fields = config.record_fields;
             engine.step_ms.store(step_ms(config.chart_step), Ordering::Relaxed);
             engine.chart_actors.store(config.chart_actors, Ordering::Relaxed);
-            let game_dir = GAME_DIR.get_or_init(|| app.path().app_cache_dir().unwrap_or_else(|_| data_dir.clone()).join("game")).clone();
-            load_game(app.handle().clone(), game.clone(), game_dir, icons.clone(), engine.tracker.clone());
+            let game_dir = game::GAME_DIR.get_or_init(|| app.path().app_cache_dir().unwrap_or_else(|_| data_dir.clone()).join("game")).clone();
+            game::load_game(app.handle().clone(), game.clone(), game_dir, icons.clone(), engine.tracker.clone());
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
             let st = App { engine, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default() };
@@ -867,9 +545,9 @@ pub fn run() {
             set_prefs,
             start_live,
             #[cfg(feature = "dev")]
-            dev_replay,
+            dev::dev_replay,
             #[cfg(feature = "dev")]
-            dev_recordings,
+            dev::dev_recordings,
             status,
             encounters,
             encounter,

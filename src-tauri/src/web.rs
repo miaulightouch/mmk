@@ -486,7 +486,7 @@ async fn follow_https(app: AppHandle, on: bool) {
     if !on {
         return;
     }
-    let Ok((_, data)) = crate::data_dirs(&app) else { return };
+    let Ok((_, data)) = crate::dev::data_dirs(&app) else { return };
     let dir = data.join("tailscale");
     let mut last_ok: Option<std::time::Instant> = None;
     loop {
@@ -680,7 +680,7 @@ async fn icon(AxState(app): AxState<AppHandle>, Path((kind, name)): Path<(String
     if !authorized(&app, &headers, &q) {
         return denied();
     }
-    match crate::icon_bytes(&format!("{kind}/{name}")) {
+    match crate::game::icon_bytes(&format!("{kind}/{name}")) {
         Some(b) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=86400")], b).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
