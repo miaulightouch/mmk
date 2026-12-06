@@ -12,6 +12,8 @@ export interface Theme {
   accent: string
   self: string
   bad: string
+  /** Hits that led to the one picked (stacks it used up). */
+  good: string
   /** Hovered column of a chart. */
   hover: string
   /** A chart's skill-use lane, and the lane under the pointer. */
@@ -46,6 +48,7 @@ export function theme(): Theme {
     accent: color('accent'),
     self: color('self'),
     bad: color('bad'),
+    good: color('good'),
     hover: alpha(white, 0.05),
     lane: alpha(white, 0.04),
     laneHover: alpha(white, 0.1),

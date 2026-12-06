@@ -16,6 +16,7 @@ import StatTiles from '@/components/analysis/StatTiles.vue'
 import TrendChart from '@/components/analysis/TrendChart.vue'
 import { TEAM_LINES, buildFight, folded, sideText, rotation, skillRows, spanOf, spanSecs, stats, type Span } from '@/lib/analysis'
 import { api } from '@/lib/backend'
+import type { TimeView } from '@/lib/chart/view'
 import { detailActors, detailFrom, joinDetail } from '@/lib/detail'
 import { actorColors } from '@/lib/colors'
 import { dur } from '@/lib/format'
@@ -130,6 +131,9 @@ const span = computed<Span>(() => {
   return range.value ? spanOf(f, range.value[0], range.value[1]) : [0, f.n]
 })
 const whole = computed(() => !range.value)
+/** Seconds the time charts show (zoomed into), or null for all; one for them all. */
+const view = ref<TimeView | null>(null)
+watch(() => meter.view?.id, () => (view.value = null))
 
 // A player's place among those listed (with their pets when folded); a pet's among everyone.
 const numbers = computed(() => fight.value && stats(fight.value, who.value, span.value, whole.value, who.value && !list.value.includes(who.value) ? fight.value.actors : list.value))
@@ -293,8 +297,9 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
               <span v-if="(who || compare.length) && fight.count > 1" flex items-center gap-1 whitespace-nowrap class="hint max-sm:hidden"><i w-3 border-t-2 border-dashed border-muted></i>隊伍平均</span>
               <span flex-1></span>
               <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">取消比較</button>
+              <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="view = null">還原縮放</button>
               <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　清除範圍</button>
-              <span v-else-if="!compare.length" class="hint max-sm:hidden" title="拖曳選範圍，點兩下清除">拖曳選範圍</span>
+              <span v-else-if="!compare.length && !view" class="hint max-sm:hidden">拖曳選範圍・滾輪縮放</span>
             </div>
             <TrendChart
               h-64
@@ -305,7 +310,9 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
               :range="range"
               :best="numbers?.best ?? null"
               :smooth-secs="smoothSecs"
+              :view="view"
               @range="(r) => (range = r)"
+              @view="(v) => (view = v)"
             />
           </section>
         </TabsContent>
@@ -327,18 +334,33 @@ const empty = computed(() => (!meter.view?.hits ? '還沒有戰鬥' : detail.val
         <TabsContent v-if="who" value="hits" class="card" flex flex-col>
           <div class="card-head" justify-start>
             <h2 class="card-title">單擊分析</h2>
-            <span class="hint max-sm:hidden">每個點是一擊，點一下看那一擊前後</span>
+            <span class="hint max-sm:hidden" truncate>每個點是一擊，點一下看那一擊前後</span>
+            <span flex-1></span>
+            <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="view = null">還原縮放</button>
           </div>
-          <HitCauses v-if="hitLog && hitLog.hits.length" :fight="fight" :who="who" :log="hitLog" :range="range" :name-of="nameOf" :skill="hitSkill" @clear-skill="hitSkill = null" />
+          <HitCauses
+            v-if="hitLog && hitLog.hits.length"
+            :fight="fight"
+            :who="who"
+            :log="hitLog"
+            :range="range"
+            :name-of="nameOf"
+            :skill="hitSkill"
+            :view="view"
+            @clear-skill="hitSkill = null"
+            @view="(v) => (view = v)"
+          />
           <p v-else class="empty">{{ hitNote }}</p>
         </TabsContent>
 
         <TabsContent v-if="who" value="rotation" class="card" flex flex-col>
           <div class="card-head" justify-start>
             <h2 class="card-title">技能時間軸</h2>
-            <span class="hint max-sm:hidden">每條線是一次施放</span>
+            <span class="hint max-sm:hidden" truncate>每條線是一次施放・點一下看時間</span>
+            <span flex-1></span>
+            <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="view = null">還原縮放</button>
           </div>
-          <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" />
+          <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
           <p v-else class="empty">{{ who.name }} 沒有施放紀錄（只有即時圖表上的前幾名有）</p>
         </TabsContent>
       </TabsRoot>

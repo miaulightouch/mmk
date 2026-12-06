@@ -1,13 +1,18 @@
 <script setup lang="ts">
 // Why a hit did what it did: each hit of the player (and their pets) as a dot over the fight (height its
 // damage, critical ones in the accent color), and for the one picked (the biggest at first) what was on its
-// target and on the player then (with stacks), and what the player did in the five seconds before.
+// target and on the player then (with stacks), the stacks it used up and the hits that had put them on (their dots
+// in green), and what the player did in the five seconds before. Hits that used up stacks are diamonds.
+// Tap or click a dot to pick it; hold a finger and move it to run along the dots; zoom with two fingers or the wheel,
+// drag sideways to move along (lib/chart/timeGestures.ts).
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { drawBreaks, drawXLabels, drawYGrid } from '@/lib/chart/axes'
 import { useCanvas } from '@/lib/chart/canvas'
+import { useTimeGestures, type Point } from '@/lib/chart/timeGestures'
+import { panView, timeAxis, useLocalView, zoomView, type TimeView } from '@/lib/chart/view'
 import type { Fight, Who } from '@/lib/analysis'
 import { compact, fmt, units } from '@/lib/format'
-import { BEFORE_SECS, biggest, chainBefore, effectsAt } from '@/lib/hits'
+import { BEFORE_SECS, biggest, chainBefore, conversionMap, effectsAt } from '@/lib/hits'
 import { alpha, theme } from '@/lib/theme'
 import { useNamesStore } from '@/stores/names'
 import type { HitLog, HitView } from '@/types'
@@ -22,8 +27,11 @@ const props = defineProps<{
   nameOf: (id: number) => string
   /** One skill's hits only (its ids), the others faint; null for all. */
   skill: { name: string; ids: number[] } | null
+  /** Seconds shown (zoomed into), or null for all. */
+  view: TimeView | null
 }>()
-const emit = defineEmits<{ clearSkill: [] }>()
+const emit = defineEmits<{ clearSkill: []; view: [value: TimeView | null] }>()
+const lv = useLocalView(() => props.view, (v) => emit('view', v))
 const names = useNamesStore()
 
 const PAD = { l: 48, r: 10, t: 10, b: 22 }
@@ -34,67 +42,128 @@ const hits = computed(() => (props.skill ? props.log.hits.filter((h) => props.sk
 watch(hits, (l) => (picked.value = biggest(l)), { immediate: true })
 
 const colorOf = computed(() => new Map((props.who.parts ?? [props.who]).map((w) => [w.id, w.color])))
-const ymax = computed(() => Math.max(1, ...props.log.hits.map((h) => h.amount)) * 1.08)
+/** The player and their pets: whose effects come first. */
+const mine = computed(() => new Set((props.who.parts ?? [props.who]).map((w) => w.id)))
+const conv = computed(() => conversionMap(props.log, mine.value))
+/** Stacks the picked hit used up, and the hits that had put them on. */
+const used = computed(() => (picked.value ? (conv.value.of.get(picked.value.seq) ?? []) : []))
+const sources = computed(() => new Set(used.value.flatMap((c) => c.from.map((f) => f.hit.seq))))
+/** Where the stacks the picked hit put on went. */
+const into = computed(() => (picked.value ? (conv.value.into.get(picked.value.seq) ?? []) : []))
+
 const end = () => props.fight.duration
-const plotW = (w: number) => Math.max(1, w - PAD.l - PAD.r)
+const axis = (w = canvas.value?.clientWidth ?? 1) => timeAxis(lv.get(), end(), PAD.l, w - PAD.r)
+/** The top of the scale: the biggest hit shown. */
+const ymax = computed(() => {
+  const [a, z] = props.view ?? [0, Infinity]
+  let m = 1
+  for (const h of props.log.hits) if (h.t >= a && h.t <= z && h.amount > m) m = h.amount
+  return m * 1.08
+})
+
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, diamond: boolean) {
+  ctx.beginPath()
+  if (diamond) {
+    r *= 1.5
+    ctx.moveTo(x, y - r)
+    ctx.lineTo(x + r, y)
+    ctx.lineTo(x, y + r)
+    ctx.lineTo(x - r, y)
+    ctx.closePath()
+  } else ctx.arc(x, y, r, 0, Math.PI * 2)
+}
 
 const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const ctx = begin()
   const t = theme()
   const ph = h - PAD.t - PAD.b
-  const X = (s: number) => PAD.l + (s / end()) * plotW(w)
-  const Y = (y: number) => PAD.t + ph - (y / ymax.value) * ph
+  const ax = axis(w)
+  const X = ax.X
+  const Y = (y: number) => PAD.t + ph - (Math.min(y, ymax.value) / ymax.value) * ph
   const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
   drawYGrid(ctx, plot, ymax.value, 3, t)
-  drawXLabels(ctx, 0, end(), Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
-  drawBreaks(ctx, props.fight.breaks, 0, end(), X, plot, t)
+  drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(PAD.l - 6, 0, w - PAD.l - PAD.r + 12, h - PAD.b)
+  ctx.clip()
+  drawBreaks(ctx, props.fight.breaks, ax.from, ax.to, X, plot, t)
   const r = props.range
-  // Ordinary hits under the critical ones.
-  for (const crit of [false, true])
+  const src = sources.value
+  const of = conv.value.of
+  // Ordinary hits under the critical ones, those that led to the one picked on top.
+  for (const layer of [0, 1, 2])
     for (const hit of props.log.hits) {
-      if (hit.crit !== crit) continue
+      const lead = src.has(hit.seq)
+      if ((lead ? 2 : hit.crit ? 1 : 0) !== layer || hit.t < ax.from - 1 || hit.t > ax.to + 1) continue
       const out = (r && (hit.t < r[0] || hit.t > r[1])) || (props.skill && !props.skill.ids.includes(hit.skill))
-      ctx.fillStyle = alpha(crit ? t.accent : (colorOf.value.get(hit.src) ?? t.other), out ? 0.15 : crit ? 0.9 : 0.55)
-      ctx.beginPath()
-      ctx.arc(X(hit.t), Y(hit.amount), crit ? 2.5 : 2, 0, Math.PI * 2)
+      const color = lead ? t.good : hit.crit ? t.accent : (colorOf.value.get(hit.src) ?? t.other)
+      ctx.fillStyle = alpha(color, lead ? 1 : out ? 0.15 : hit.crit ? 0.9 : 0.55)
+      dot(ctx, X(hit.t), Y(hit.amount), lead ? 3 : hit.crit ? 2.5 : 2, of.has(hit.seq))
       ctx.fill()
     }
   const p = picked.value
   if (p) {
+    // A line from each hit that led to it.
+    ctx.strokeStyle = alpha(t.good, 0.35)
+    ctx.lineWidth = 1
+    for (const c of used.value)
+      for (const f of c.from) {
+        ctx.beginPath()
+        ctx.moveTo(X(f.hit.t), Y(f.hit.amount))
+        ctx.lineTo(X(p.t), Y(p.amount))
+        ctx.stroke()
+      }
     ctx.strokeStyle = t.textStrong
     ctx.lineWidth = 2
     ctx.beginPath()
     ctx.arc(X(p.t), Y(p.amount), 5.5, 0, Math.PI * 2)
     ctx.stroke()
   }
+  ctx.restore()
 })
-watch(() => [props.log, props.range, props.skill, picked.value, units.value, props.who], schedule)
+watch(() => [props.log, props.range, props.skill, props.view, picked.value, units.value, props.who], schedule)
 
-/** The hit nearest a click (within a finger's width), else none. */
-function pick(e: PointerEvent) {
+/** The hit nearest a point (within a finger's width), else none. */
+function hitAt(p: Point, touch: boolean): HitView | null {
   const el = canvas.value
-  if (!el) return
-  const b = el.getBoundingClientRect()
-  const x = e.clientX - b.left,
-    y = e.clientY - b.top
-  const ph = b.height - PAD.t - PAD.b
+  if (!el) return null
+  const ph = el.clientHeight - PAD.t - PAD.b
+  const X = axis().X
   let best: HitView | null = null,
-    dist = (e.pointerType === 'mouse' ? 12 : 24) ** 2
+    dist = (touch ? 24 : 12) ** 2
   for (const h of hits.value) {
-    const dx = PAD.l + (h.t / end()) * plotW(b.width) - x
-    const dy = PAD.t + ph - (h.amount / ymax.value) * ph - y
+    const dx = X(h.t) - p.x
+    const dy = PAD.t + ph - (Math.min(h.amount, ymax.value) / ymax.value) * ph - p.y
     if (dx * dx + dy * dy < dist) {
       dist = dx * dx + dy * dy
       best = h
     }
   }
-  if (best) picked.value = best
+  return best
 }
+const plotWidth = () => Math.max(1, (canvas.value?.clientWidth ?? 0) - PAD.l - PAD.r)
+const gestures = useTimeGestures(canvas, {
+  zoom: (k, x) => lv.set(zoomView(lv.get(), end(), k, axis().T(x))),
+  pan: (dx) => {
+    const v = lv.get()
+    if (v) lv.set(panView(v, end(), (-dx * (v[1] - v[0])) / plotWidth()))
+  },
+  reset: () => lv.set(null),
+  tap: (p, touch) => {
+    const h = hitAt(p, touch)
+    if (h) picked.value = h
+  },
+  // A finger held down runs along the dots (a mouse only points).
+  hover: (p) => {
+    if (!p || !gestures.busy()) return
+    const h = hitAt(p, true)
+    if (h) picked.value = h
+  },
+})
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 const rank = computed(() => (picked.value ? 1 + hits.value.filter((h) => h.amount > picked.value!.amount).length : 0))
-/** The player and their pets: whose effects come first. */
-const mine = computed(() => new Set((props.who.parts ?? [props.who]).map((w) => w.id)))
 const onTarget = computed(() => (picked.value ? effectsAt(props.log, picked.value.dst, picked.value, mine.value, names.buffName) : []))
 const onSelf = computed(() => (picked.value ? effectsAt(props.log, picked.value.src, picked.value, mine.value, names.buffName) : []))
 /** Rows of effects shown before the rest is asked for (a field boss carries dozens). */
@@ -103,6 +172,24 @@ const all = ref(false)
 watch(picked, () => (all.value = false))
 const chain = computed(() => (picked.value ? chainBefore(props.log, picked.value, props.who.uses) : []))
 const who = computed(() => props.who.id)
+/** The hits that led to the one picked, by skill: how many hits and stacks each. */
+const usedBySkill = (c: (typeof used.value)[number]) => {
+  const by = new Map<string, { hits: number; stacks: number }>()
+  for (const f of c.from) {
+    const n = names.skillName(f.hit.skill)
+    const g = by.get(n) ?? { hits: 0, stacks: 0 }
+    g.hits++
+    g.stacks += f.stacks
+    by.set(n, g)
+  }
+  return [...by].sort((a, b) => b[1].stacks - a[1].stacks)
+}
+/** Show a hit: pick it, and bring it into view when zoomed in away from it. */
+function show(h: HitView) {
+  picked.value = h
+  const v = props.view
+  if (v && (h.t < v[0] || h.t > v[1])) emit('view', panView(v, end(), h.t - (v[0] + v[1]) / 2))
+}
 </script>
 
 <template>
@@ -112,7 +199,8 @@ const who = computed(() => props.who.id)
       <button type="button" class="btn" py-0 text-xs @click="emit('clearSkill')">看全部</button>
     </p>
     <div relative h-40 class="short:h-32">
-      <canvas ref="canvas" absolute inset-0 size-full block cursor-pointer @pointerup="pick"></canvas>
+      <!-- Up and down swipes scroll the page; the rest is the chart's. -->
+      <canvas ref="canvas" absolute inset-0 size-full block cursor-pointer touch-pan-y select-none></canvas>
     </div>
     <div v-if="picked" flex flex-col gap-1.5 px-3 text-xs>
       <p flex flex-wrap items-baseline gap-x-2 gap-y-0.5>
@@ -123,6 +211,35 @@ const who = computed(() => props.who.id)
         <span text-muted>→ {{ nameOf(picked.dst) }}</span>
         <span v-if="who !== picked.src" text-muted>（{{ nameOf(picked.src) }}）</span>
         <span text-muted>{{ skill ? '這個技能' : '整場' }}第 {{ rank }} 大</span>
+      </p>
+      <!-- Stacks it used up, and the hits (green on the chart) that had put them on. -->
+      <section v-for="c in used" :key="c.key" rounded-lg border border-good border-opacity-40 px-2 py-1.5 flex flex-col gap-1>
+        <h3 flex flex-wrap items-baseline gap-x-1.5>
+          <span text-muted>用掉</span><b text-good font-mono>{{ c.stacks }} 層</b><b text-strong>{{ names.buffName(c.key) }}</b>
+          <span text-muted>，來自 {{ c.from.length }} 擊</span>
+        </h3>
+        <p flex flex-wrap gap-x-3 gap-y-0.5>
+          <span v-for="[n, g] in usedBySkill(c)" :key="n" whitespace-nowrap>
+            {{ n }}<span text-muted font-mono> ×{{ g.hits }}・{{ g.stacks }} 層</span>
+          </span>
+        </p>
+        <ol flex flex-col gap-0.5 max-h-40 overflow-auto>
+          <li v-for="f in c.from" :key="f.hit.seq">
+            <button type="button" flex items-baseline gap-1.5 w-full min-w-0 whitespace-nowrap text-left cursor-pointer class="hover:text-strong" @click="show(f.hit)">
+              <span w-12 shrink-0 text-right font-mono text-muted>{{ (f.hit.t - picked.t).toFixed(1) }}s</span>
+              <span shrink-0 text-text>{{ names.skillName(f.hit.skill) }}</span>
+              <span shrink-0 font-mono :class="f.hit.crit ? 'text-accent' : 'text-muted'">{{ compact(f.hit.amount) }}</span>
+              <b shrink-0 font-mono text-good>+{{ f.stacks }} 層</b>
+            </button>
+          </li>
+        </ol>
+      </section>
+      <!-- Stacks it put on that a later hit used up. -->
+      <p v-for="(x, i) in into" :key="'i' + i" flex flex-wrap items-baseline gap-x-1.5>
+        <span text-muted>這一擊疊的</span><b font-mono text-good>{{ x.stacks }} 層</b><span>{{ names.buffName(x.key) }}</span>
+        <span text-muted>在 {{ clock(x.hit.t) }} 被</span>
+        <button type="button" class="btn" py-0 text-xs @click="show(x.hit)">{{ names.skillName(x.hit.skill) }} {{ compact(x.hit.amount) }}</button>
+        <span text-muted>用掉</span>
       </p>
       <!-- Side by side where there is room: the effects as wide as their lines, the chain before the hit what is left
            (16 rem at least, so each of its lines stays one line); what does not fit goes under. -->
@@ -156,7 +273,7 @@ const who = computed(() => props.who.id)
                 <span min-w-0 truncate text-text :title="c.use">{{ c.use }}</span>
               </template>
               <template v-else-if="c.hit">
-                <span shrink-0 text-text>{{ names.skillName(c.hit.skill) }}</span>
+                <span shrink-0 :class="sources.has(c.hit.seq) ? 'text-good' : 'text-text'">{{ names.skillName(c.hit.skill) }}</span>
                 <span shrink-0 font-mono :class="c.hit.crit ? 'text-accent' : 'text-muted'" :title="fmt(c.hit.amount)">{{ compact(c.hit.amount) }}</span>
                 <span v-if="c.hit.dst !== picked.dst" min-w-0 text-muted truncate :title="nameOf(c.hit.dst)">→ {{ nameOf(c.hit.dst) }}</span>
               </template>
