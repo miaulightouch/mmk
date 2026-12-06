@@ -27,12 +27,14 @@ const FRAME_EVERY: f64 = 2.0;
 const HIT_PLAYERS: usize = 5;
 
 /// The fights of a capture file (pcap) saved as the app saves them, with this version's decoder: for a fixture
-/// from a capture made before a fight's records held what is wanted, or to make a history again from captures
-/// (run once per capture, oldest first, into the same folder). Open-world fights are kept unless
-/// MMK_RECORD_FIELDS=0, as the app's default leaves them out.
+/// from a capture made before a fight's records held what is wanted, or to make a history again from captures.
+/// MMK_PCAP may list several captures, oldest first, separated by `;`: they are read as one capture, so a fight
+/// that goes on from one file into the next stays one fight, and packets a file shares with the one before
+/// (captures made at the same time) are skipped. Open-world fights are kept unless MMK_RECORD_FIELDS=0, as the
+/// app's default leaves them out.
 ///
 /// ```text
-/// MMK_PCAP=<file.pcap> MMK_RECORD_OUT=<folder> [MMK_FIRST_ID=<n>] [MMK_RECORD_FIELDS=0] \
+/// MMK_PCAP=<file.pcap>[;<file.pcap>…] MMK_RECORD_OUT=<folder> [MMK_FIRST_ID=<n>] [MMK_RECORD_FIELDS=0] \
 ///   cargo test -p mmk --lib -- --ignored --exact e2e_fixtures::record_pcap
 /// ```
 #[test]
@@ -40,7 +42,7 @@ const HIT_PLAYERS: usize = 5;
 fn record_pcap() {
     use mmk_core::pcapfile;
     use mmk_core::pipeline::Decoder;
-    let pcap = PathBuf::from(std::env::var("MMK_PCAP").expect("MMK_PCAP"));
+    let pcaps: Vec<PathBuf> = std::env::var("MMK_PCAP").expect("MMK_PCAP").split(';').filter(|p| !p.is_empty()).map(PathBuf::from).collect();
     let out = PathBuf::from(std::env::var("MMK_RECORD_OUT").expect("MMK_RECORD_OUT"));
     let h = History::open(out, 100_000);
     let mut enc = crate::tracker::Tracker::new(20.0);
@@ -51,26 +53,34 @@ fn record_pcap() {
     // Numbered from MMK_FIRST_ID when given (fixture ids must not clash).
     enc.number_from(std::env::var("MMK_FIRST_ID").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| h.next_id()));
     enc.set_recording(true);
-    let mut r = pcapfile::Reader::new(std::io::BufReader::new(std::fs::File::open(&pcap).unwrap())).unwrap();
-    let mut dec = Decoder::new(mmk_core::GAME_PORT);
     let mut evs = vec![];
-    while let Some((ts, data)) = r.next_packet().unwrap() {
-        dec.push_ethernet(ts, &data, &mut evs);
-        for f in dec.take_joined() {
-            enc.joined(ts, f);
-        }
-        for ev in evs.drain(..) {
-            for m in mmk_core::msg::decode(&ev.frame) {
-                enc.handle(ev.ts, Some(ev.flow), &m);
+    let mut last = f64::NEG_INFINITY;
+    for pcap in &pcaps {
+        let mut r = pcapfile::Reader::new(std::io::BufReader::new(std::fs::File::open(pcap).unwrap())).unwrap();
+        // Each file is a capture of its own: connections already open are taken up as the app does when it starts.
+        let mut dec = Decoder::new(mmk_core::GAME_PORT);
+        while let Some((ts, data)) = r.next_packet().unwrap() {
+            if ts <= last {
+                continue;
             }
-        }
-        let named = enc.take_named();
-        let outs = enc.take_records();
-        if !outs.is_empty() {
-            h.record(History::pending(outs, &enc));
-        }
-        if !named.is_empty() {
-            h.name_self(named);
+            last = ts;
+            dec.push_ethernet(ts, &data, &mut evs);
+            for f in dec.take_joined() {
+                enc.joined(ts, f);
+            }
+            for ev in evs.drain(..) {
+                for m in mmk_core::msg::decode(&ev.frame) {
+                    enc.handle(ev.ts, Some(ev.flow), &m);
+                }
+            }
+            let named = enc.take_named();
+            let outs = enc.take_records();
+            if !outs.is_empty() {
+                h.record(History::pending(outs, &enc));
+            }
+            if !named.is_empty() {
+                h.name_self(named);
+            }
         }
     }
     enc.split();
